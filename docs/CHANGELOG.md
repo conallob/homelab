@@ -41,6 +41,37 @@ tags:
   check passed on the runner in 44 seconds, which also confirmed that a
   `docker run -v` bind mount from the workspace works through the dind sidecar.
 
+* `lab-ctrl-3` was flashed over `rpiboot` with the `talos-builder` v1.14.6 CM5
+  image and now boots into Talos maintenance mode at `192.168.6.203` (server
+  `1.14.6`, `talosctl` client `1.14.7`). It is the first CM5 running Talos from
+  this work.
+  - **The NVMe is invisible to Talos, and that is a hardware-level fault, not an
+    image problem.** `talosctl get disks --insecure` lists only the 62GB eMMC
+    `mmcblk0` (plus the boot partitions and loop devices), yet a 128GB NVMe is
+    installed. The Pi bootloader fails to find it before any OS runs: the NVMe
+    stage prints `PCIe timeout: 0x0001e08f` and `Failed to open device: 'nvme'`
+    (found by extracting frames from the 2026-11-27 JetKVM capture at 10 frames
+    a second; the stage is on screen for under a second). `lab-ctrl-2`'s
+    bootloader enumerates its drive fine (`NVME on 0`, `SK900-128GB`). So the
+    PCIe link on this module-and-drive combination does not come up: suspects are
+    seating of the module or the drive, the drive's power, or the slot. Not yet
+    isolated; swapping the two boards' drives would separate drive from slot.
+    `lab.taku.ie/nvme: 128gb` in `cfg/talos/nodes/lab-ctrl-3.yaml` describes the
+    installed hardware and stays; it will not show up as a disk until this is
+    fixed.
+  - **Install disk for this node is `/dev/mmcblk0`**, the only disk Talos sees.
+    `cfg/talos/20260919/patch-install-disk.yaml` (`/dev/nvme0n1`) is the wrong
+    one for it; `patch-rpi5.yaml` has the eMMC path.
+  - **`tuppr` cannot upgrade a CM5 to v1.14.7 yet.** It reads each node's own
+    `machine.install.image` and only swaps the tag. For CM5 that is a
+    `talos-builder` installer, and neither `ghcr.io/conallob/installer` nor
+    `ghcr.io/talos-rpi5/installer` has a `v1.14.7` tag (both have `v1.14.6`); the
+    `conallob/talos-builder` v1.14.7 release exists with no assets. An upgrade
+    would fail at the image pull. Also, `apps/tinkerbell`'s
+    `intended-installer-image` annotation names the `talos-rpi5` namespace while
+    the image that was flashed came from the `conallob` release, so they disagree
+    about which installer is canonical.
+
 ## 2026-11-27
 
 * **Real bug:** the three CM5 MACs were rotated by one, both in
@@ -74,10 +105,17 @@ tags:
     firmware tree, not an EFI binary, so the `snp-arm64.efi` the arch-0 override
     in [#83](https://github.com/conallob/homelab-apps/pull/83) forces is probably
     the wrong payload for this stage. Not proven: the screen does not say why.
-  - `lab-ctrl-3` is a **blank board**: its eMMC partition table is all zeros and
-    no NVMe boot attempt appeared on screen, so it cycles network, every eMMC
-    partition, restart. Its restart counter read 13771, then 13772 within one
-    clip. Netboot or a direct flash is the only way to provision it.
+  - `lab-ctrl-3` is a **blank board**: its eMMC partition table is all zeros, so
+    it cycles network, NVMe, every eMMC partition, restart. Its restart counter
+    read 13771, then 13772 within one clip. Netboot or a direct flash is the
+    only way to provision it. **It has a 128GB NVMe installed that its
+    bootloader cannot see**: the NVMe stage prints `PCIe timeout: 0x0001e08f`
+    and `Failed to open device: 'nvme'` twice, then moves on. That stage scrolls
+    off the screen in under a second, so an earlier version of this entry
+    wrongly said there was no NVMe attempt; it showed up only in a 10 frames a
+    second extraction. Compare `lab-ctrl-2`, whose bootloader prints
+    `NVME on 0` and the drive's model. The failure is at the PCIe link, below
+    the OS, so it is not a Talos image problem (see the 2026-11-28 entry).
   - `lab-ctrl-2` is **not blank**: after about 35s of failed netboot it falls
     through to an `SK900-128GB` NVMe with an EFI partition (`config.txt`,
     `bcm2712-rpi-cm5-cm5io.dtb`), shows the U-Boot splash, then the screen goes
