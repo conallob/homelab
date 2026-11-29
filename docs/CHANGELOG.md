@@ -59,9 +59,13 @@ tags:
     `lab.taku.ie/nvme: 128gb` in `cfg/talos/nodes/lab-ctrl-3.yaml` describes the
     installed hardware and stays; it will not show up as a disk until this is
     fixed.
-  - **Install disk for this node is `/dev/mmcblk0`**, the only disk Talos sees.
-    `cfg/talos/20260919/patch-install-disk.yaml` (`/dev/nvme0n1`) is the wrong
-    one for it; `patch-rpi5.yaml` has the eMMC path.
+  - **Install disk.** Only the eMMC (`/dev/mmcblk0`) is visible today, but the
+    design (the comment in `cfg/talos/20260919/control-plane-bootstrap.yaml`) is
+    the NVMe as a control plane's install disk and etcd store, with the eMMC only
+    the bootstrap vehicle: flash it, boot maintenance mode, apply config, install
+    to the NVMe. So the NVMe has to be visible before this node joins; installing
+    to the eMMC would put etcd on it. `cfg/talos/nodes/lab-ctrl-3-machine.yaml` is
+    the draft install patch (NVMe, CM5 installer image).
   - **`tuppr` cannot upgrade a CM5 to v1.14.7 yet.** It reads each node's own
     `machine.install.image` and only swaps the tag. For CM5 that is a
     `talos-builder` installer, and neither `ghcr.io/conallob/installer` nor

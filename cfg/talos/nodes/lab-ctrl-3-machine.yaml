@@ -1,0 +1,7 @@
+# lab-ctrl-3 (CM5) install settings: the CM5 installer from talos-builder, onto the NVMe that holds etcd.
+# Use /dev/mmcblk0 only if `talosctl get disks --insecure` doesn't list nvme0n1; bump image to v1.14.7 once published.
+# A base with an UnattendedInstallConfig document (talosctl 1.14 gen) rejects machine.install; patch that kind instead.
+machine:
+  install:
+    disk: /dev/nvme0n1
+    image: ghcr.io/conallob/installer:v1.14.6
