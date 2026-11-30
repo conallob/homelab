@@ -56,6 +56,19 @@ tags:
   - `lab-ctrl-3` is in maintenance mode at `192.168.6.203` with **no NVMe
     attached**, so its disk list shows only the eMMC. That is a baseline; the
     earlier `PCIe timeout` at the bootloader is untested until the NVMe is refitted.
+* **Decision: the CM5 control planes run on the eMMC first, NVMe later.** Long
+  term `/dev/nvme0n1` is each control plane's system disk and etcd store, but the
+  NVMe path is not ready (the image's GRUB `hd0` assumption until a
+  talos-builder#11 build is flashed; `lab-ctrl-3`'s NVMe not yet seen by its
+  bootloader). So `lab-ctrl-2` and `lab-ctrl-3` join as etcd members with the
+  eMMC as system disk. Tradeoff: etcd's fsync load on eMMC wears it, so this is a
+  stopgap to be replaced by a one-node-at-a-time rebuild onto the NVMe
+  (BOOTSTRAPPING.md, phase 2, untested). Constraints it creates: `lab-ctrl-3`
+  stays without its NVMe until the #11 image is flashed, and `lab-ctrl-2`'s
+  duplicated eMMC and NVMe images must be cleaned up before it joins.
+  `lab-ctrl-2`'s system disk was confirmed as `mmcblk0` with
+  `talosctl get systemdisk --insecure`, but with identical images on both disks
+  that says nothing about where GRUB booted from.
 * **The v1.14.7 CM5 image exists now, so `tuppr` can in principle upgrade CM5
   nodes.** The first v1.14.7 build failed at the installer step: Talos' `tools`
   module needs `dis-vulncheck`, which reaches

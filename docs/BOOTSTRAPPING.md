@@ -111,6 +111,19 @@ These join the existing cluster (today `lab-node-1` is the only control plane) a
 secrets, so use the vault's `controlplane.yaml`, not a freshly generated one. Run from the repo root with
 `TALOSCONFIG=cfg/talos/talosconfig`.
 
+**Target:** `/dev/nvme0n1` is the system disk and etcd store. **For now:** the eMMC (`/dev/mmcblk0`) is the system disk, so
+etcd runs on it. That is a deliberate stopgap: eMMC wears under etcd's fsync load, so treat it as temporary and watch
+`etcd` latency. Moving to the NVMe later means rebuilding the node (phase 2).
+
+**Why the order matters.** The v1.14.7 image's GRUB looks for its config on `hd0` only. With a blank or different NVMe
+fitted, the NVMe can be `hd0` and the node stops at `grub>` (see [CHANGELOG](CHANGELOG.md) 2026-11-30). A build containing
+[talos-builder#11](https://github.com/conallob/talos-builder/pull/11) fixes that. Until one is flashed:
+* `lab-ctrl-3` stays with **no NVMe fitted**.
+* `lab-ctrl-2` has the image on both its eMMC and its NVMe, so labels and UUIDs are duplicated and Talos could pick either
+  as its system disk. Reflash its eMMC from a #11 build and wipe the NVMe before joining it.
+
+### Phase 1: join on the eMMC
+
 1. **Fetch the config** and check it against what is running, so the patches below are not applied twice:
 ```
 bin/op-vault get talos/20260920/controlplane.yaml cfg/talos/controlplane.yaml
@@ -119,33 +132,38 @@ grep -n -A4 -E 'UnattendedInstallConfig|^  install:|Layer2VIPConfig|vip:' cfg/ta
 ```
    A base with `UnattendedInstallConfig` rejects `machine.install`: patch that kind instead (see the header of
    `cfg/talos/patch-cm5-controlplane.yaml`).
-2. **Check where the node booted from.** A flashed disk already has META, so Talos does not install and puts `STATE` and
-   `EPHEMERAL` (etcd) on the disk it booted from:
+2. **Check the node booted from the eMMC and has one Talos image on it:**
 ```
 talosctl get systemdisk --insecure -n <node-ip>
 talosctl get disks --insecure -n <node-ip>
 ```
-   If the system disk is the eMMC, add `cfg/talos/patch-ephemeral-nvme.yaml` to move `EPHEMERAL` to the NVMe, or flash the
-   image to the NVMe. A node with no NVMe fitted (lab-ctrl-3 at the time of writing) would keep etcd on the eMMC: fit it first.
 3. **Build and validate the node's config:**
 ```
 talosctl machineconfig patch cfg/talos/controlplane.yaml \
   --patch @cfg/talos/patch-cm5-controlplane.yaml \
   --patch @cfg/talos/patch-controlplane-vip.yaml \
   --patch @cfg/talos/patch-controlplane-scheduling.yaml \
-  --patch @cfg/talos/nodes/lab-ctrl-2.yaml \
-  -o /tmp/lab-ctrl-2.yaml
-talosctl validate --config /tmp/lab-ctrl-2.yaml --mode metal
+  --patch @cfg/talos/nodes/lab-ctrl-3.yaml \
+  -o /tmp/lab-ctrl-3.yaml
+talosctl validate --config /tmp/lab-ctrl-3.yaml --mode metal
 ```
    Add the cluster patches (`cilium-patch.yaml`, `patch-kubelet-server-tls-bootstrap.yaml`, `patch-apiserver-oidc.yaml`,
    `patch-talos-api-access.yaml`) only if step 1 shows the vault config lacks them.
-4. **Apply to one node, and wait for it to be a healthy etcd member before the next:**
+4. **Apply to one node, and wait for it to be a healthy etcd member before the next** (joining two at once can lose quorum):
 ```
-talosctl apply-config --insecure -n 192.168.6.202 -f /tmp/lab-ctrl-2.yaml
-talosctl -e 192.168.6.250 -n 192.168.6.202 etcd members
+talosctl apply-config --insecure -n 192.168.6.203 -f /tmp/lab-ctrl-3.yaml
+talosctl -e 192.168.6.250 -n 192.168.6.203 etcd members
 kubectl get nodes
 ```
-   Then repeat for `lab-ctrl-3` (`192.168.6.203`, `nodes/lab-ctrl-3.yaml`). Joining two members at once can lose quorum.
+   Do `lab-ctrl-3` first (`192.168.6.203`); `lab-ctrl-2` (`192.168.6.202`, `nodes/lab-ctrl-2.yaml`) once its eMMC is
+   reflashed and its NVMe wiped.
+
+### Phase 2: move a node to the NVMe (planned, not yet done)
+
+One node at a time, with the other two etcd members healthy: remove it from etcd and the cluster
+(`talosctl reset --graceful`, or `talosctl etcd leave` then `kubectl delete node`), flash the NVMe with a #11 build over
+`rpiboot`, zero the eMMC, fit the NVMe if it is not already, boot, apply the same config with `install.disk` set to
+`/dev/nvme0n1`, and check `talosctl get systemdisk` reports `nvme0n1` before the next node. Untested here.
 
 ## Install CNI
 
