@@ -50,6 +50,18 @@ tags:
     spread again in the other direction. A client-facing endpoint that balances
     all three control planes, with the certificate SANs it needs, is the real fix
     and is not done.
+  - **Real bug, found after the rebalance: Headlamp sign-in broke.** Both new
+    control planes were joined without `patch-apiserver-oidc.yaml`, so their
+    apiservers had no Google `jwt` issuer and answered Headlamp's ID tokens with
+    401. It stayed hidden while all API traffic went to `lab-node-1`; it surfaced
+    once the reboot spread clients across all three apiservers. The root cause of
+    the miss: the join was planned from a grep of `lab-node-1`'s live config for
+    `oidc`, which never matches (the setting is a `KubeAuthenticationConfig`
+    document with an `accounts.google.com` issuer), and "no match" was read as
+    "not applied". The patch header says control-plane nodes only, so it belonged
+    in the join all along. Fix: apply it to each new node, one at a time
+    (BOOTSTRAPPING.md now includes it). Lesson, again: absence in a grep of a
+    guessed string is not evidence; check for the thing itself.
   - **Open:** both CM5s register `lab.taku.ie/nvme: 128gb` with no NVMe fitted,
     which a selector on that label would trust.
 
