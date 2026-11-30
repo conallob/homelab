@@ -46,7 +46,13 @@ tags:
   - **Open:** etcd now has two voting members and needs both for quorum, so
     neither `lab-node-1` nor `lab-ctrl-3` should be rebooted until `lab-ctrl-2`
     joins. `lab-ctrl-3` still carries `lab.taku.ie/nvme: 128gb` with no NVMe
-    fitted. Its system disk and etcd database size were not recorded.
+    fitted.
+  - **Checked after the join:** `talosctl get systemdisk` reports `mmcblk0`, as
+    intended for phase 1. `etcd status` on the new member shows a 53 MB database
+    (23 MB in use), not a learner, with its raft applied index (29020670) equal
+    to the index and `lab-node-1` as leader, so it is fully caught up. That is a
+    snapshot taken within minutes of joining; etcd latency on the eMMC is still
+    unmeasured, and is the number to watch for the stopgap.
 
 * **`lab-ctrl-2` stopped at a bare `grub>` prompt after being reflashed, because
   the image's GRUB only looks for its config on `hd0`.** Root cause, from the
