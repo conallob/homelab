@@ -161,6 +161,14 @@ talosctl apply-config --insecure -n 192.168.6.203 -f /tmp/lab-ctrl-3.yaml
 talosctl -e 192.168.6.101 -n 192.168.6.203 etcd members
 kubectl get nodes
 ```
+   If a node joins with a generated name (`talos-xxxxx`) instead of `lab-ctrl-N`, the vault base's `auto: stable` hostname was
+   not overridden, and the etcd member has the wrong name. Undo it with a graceful reset that keeps the image, remove the
+   stale Node, and apply the corrected config:
+```
+talosctl -e 192.168.6.101 -n <node-ip> reset --graceful --reboot --system-labels-to-wipe STATE --system-labels-to-wipe EPHEMERAL
+kubectl delete node <generated-name>
+```
+   Do not omit `--system-labels-to-wipe`: the default wipes the whole disk, image included.
    Do `lab-ctrl-3` first (`192.168.6.203`); `lab-ctrl-2` (`192.168.6.202`, `nodes/lab-ctrl-2.yaml`) once its eMMC is
    reflashed and its NVMe wiped.
 

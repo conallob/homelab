@@ -13,6 +13,41 @@ tags:
 
 ## 2026-11-30
 
+* **`lab-ctrl-3` is the second control plane**, running from its eMMC
+  (`mmcblk0`, no NVMe fitted), at `192.168.6.203`: `Ready`, with its
+  `kube-apiserver`, `kube-controller-manager`, `kube-scheduler` and Cilium pods
+  running and an etcd member named `lab-ctrl-3`. It took two attempts, and the
+  first one is the useful part:
+  - **Real bug: it joined as `talos-7u3-jpy`.** The vault's `controlplane.yaml`
+    has `HostnameConfig` `auto: stable`, while `lab-node-1` sets
+    `auto: 'off'` with its name explicitly. Applying the base without a hostname
+    patch gave the node a generated name, and etcd names its member from the
+    hostname, so the member and the Kubernetes node were both `talos-7u3-jpy`.
+    Nothing in the repo set a name, and the first check of `lab-node-1`'s config
+    grepped for `vip` and `cni` but not for its hostname, which is how the draft
+    missed it. Fixed by putting `hostname:` in each node's patch
+    (`cfg/talos/nodes/lab-ctrl-2.yaml`, `lab-ctrl-3.yaml`), not by renaming
+    afterwards, which would leave the etcd member with the old name.
+  - **How it was undone:** `talosctl reset --graceful --reboot
+    --system-labels-to-wipe STATE --system-labels-to-wipe EPHEMERAL`. The label
+    flags matter: the default `--wipe-mode all` wipes the whole eMMC, including
+    the Talos image, which would have needed a reflash. The graceful reset made
+    the node leave etcd (back to one member), then `kubectl delete node
+    talos-7u3-jpy` removed the stale Node object. `EFI`, `BIOS`, `BOOT` and
+    `META` survived, so the same image booted to maintenance mode and the
+    corrected config went on cleanly.
+  - **Three other things the real vault base differed on**, all of which a
+    generated test base had hidden: its install section is
+    `UnattendedInstallConfig`, so `patch-cm5-controlplane-unattended.yaml`
+    applies; it lacks `lab-node-1`'s cluster patches (Cilium, kubelet TLS
+    bootstrap, Talos API access); and `patch-controlplane-scheduling.yaml` fails
+    on it (see the entries below). The lesson is the one from the MAC bug:
+    validate against the real inputs, not a regenerated stand-in.
+  - **Open:** etcd now has two voting members and needs both for quorum, so
+    neither `lab-node-1` nor `lab-ctrl-3` should be rebooted until `lab-ctrl-2`
+    joins. `lab-ctrl-3` still carries `lab.taku.ie/nvme: 128gb` with no NVMe
+    fitted. Its system disk and etcd database size were not recorded.
+
 * **`lab-ctrl-2` stopped at a bare `grub>` prompt after being reflashed, because
   the image's GRUB only looks for its config on `hd0`.** Root cause, from the
   v1.14.7 image itself rather than guessed:
