@@ -1,0 +1,9 @@
+# patch-cm5-controlplane.yaml for a base that has an UnattendedInstallConfig document (talosctl 1.14 gen),
+# which rejects machine.install. Use one of the two, whichever `talosctl validate` accepts.
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+installer:
+  image: ghcr.io/conallob/installer:v1.14.7
+provisioning:
+  diskSelector:
+    match: disk.dev_path == "/dev/mmcblk0"

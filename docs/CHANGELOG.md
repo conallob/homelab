@@ -11,6 +11,150 @@ tags:
 ---
 # Changelog
 
+## 2026-11-30
+
+* **`lab-ctrl-3` is the second control plane**, running from its eMMC
+  (`mmcblk0`, no NVMe fitted), at `192.168.6.203`: `Ready`, with its
+  `kube-apiserver`, `kube-controller-manager`, `kube-scheduler` and Cilium pods
+  running and an etcd member named `lab-ctrl-3`. It took two attempts, and the
+  first one is the useful part:
+  - **Real bug: it joined as `talos-7u3-jpy`.** The vault's `controlplane.yaml`
+    has `HostnameConfig` `auto: stable`, while `lab-node-1` sets
+    `auto: 'off'` with its name explicitly. Applying the base without a hostname
+    patch gave the node a generated name, and etcd names its member from the
+    hostname, so the member and the Kubernetes node were both `talos-7u3-jpy`.
+    Nothing in the repo set a name, and the first check of `lab-node-1`'s config
+    grepped for `vip` and `cni` but not for its hostname, which is how the draft
+    missed it. Fixed by putting `hostname:` in each node's patch
+    (`cfg/talos/nodes/lab-ctrl-2.yaml`, `lab-ctrl-3.yaml`), not by renaming
+    afterwards, which would leave the etcd member with the old name.
+  - **How it was undone:** `talosctl reset --graceful --reboot
+    --system-labels-to-wipe STATE --system-labels-to-wipe EPHEMERAL`. The label
+    flags matter: the default `--wipe-mode all` wipes the whole eMMC, including
+    the Talos image, which would have needed a reflash. The graceful reset made
+    the node leave etcd (back to one member), then `kubectl delete node
+    talos-7u3-jpy` removed the stale Node object. `EFI`, `BIOS`, `BOOT` and
+    `META` survived, so the same image booted to maintenance mode and the
+    corrected config went on cleanly.
+  - **Three other things the real vault base differed on**, all of which a
+    generated test base had hidden: its install section is
+    `UnattendedInstallConfig`, so `patch-cm5-controlplane-unattended.yaml`
+    applies; it lacks `lab-node-1`'s cluster patches (Cilium, kubelet TLS
+    bootstrap, Talos API access); and `patch-controlplane-scheduling.yaml` fails
+    on it (see the entries below). The lesson is the one from the MAC bug:
+    validate against the real inputs, not a regenerated stand-in.
+  - **Open:** etcd now has two voting members and needs both for quorum, so
+    neither `lab-node-1` nor `lab-ctrl-3` should be rebooted until `lab-ctrl-2`
+    joins. `lab-ctrl-3` still carries `lab.taku.ie/nvme: 128gb` with no NVMe
+    fitted.
+  - **Checked after the join:** `talosctl get systemdisk` reports `mmcblk0`, as
+    intended for phase 1. `etcd status` on the new member shows a 53 MB database
+    (23 MB in use), not a learner, with its raft applied index (29020670) equal
+    to the index and `lab-node-1` as leader, so it is fully caught up. That is a
+    snapshot taken within minutes of joining; etcd latency on the eMMC is still
+    unmeasured, and is the number to watch for the stopgap.
+
+* **`lab-ctrl-2` stopped at a bare `grub>` prompt after being reflashed, because
+  the image's GRUB only looks for its config on `hd0`.** Root cause, from the
+  v1.14.7 image itself rather than guessed:
+  - `EFI/BOOT/BOOTAA64.EFI` in the `metal-arm64.raw` image is built with the
+    prefix `(hd0,gpt3)/grub` (`grubPrefix` in Talos'
+    `bootloader/grub/install.go`, used by `generateGrubImage` in image mode), so
+    GRUB reads `grub.cfg` from the third partition of whichever disk the
+    firmware numbers first. The image's `BOOT` partition is intact (XFS, label
+    `BOOT`, `grub/grub.cfg` with the `A - Talos v1.14.7` entry), and the GRUB
+    binary has XFS support, so the image is not at fault.
+  - It worked while the NVMe was invisible, because the eMMC was then the only
+    disk and so `hd0`. v1.14.7 adds `dtparam=pciex1`
+    ([talos-builder#9](https://github.com/conallob/talos-builder/pull/9)), which
+    makes the NVMe visible to U-Boot too, and with an NVMe fitted it is numbered
+    before the eMMC. GRUB then looks at the NVMe's `gpt3` and drops to the shell.
+  - Reproduced, not just argued: an x86_64-efi GRUB built with the same prefix
+    under OVMF/QEMU stops at `grub>` with a blank first disk and the image on the
+    second.
+  - **Two wrong theories, kept so nobody repeats them.** First, that the NVMe's
+    old Talos partition layout was confusing GRUB. Zeroing 400MiB of it, then
+    erasing it with `diskutil` (which writes a fresh GPT), then zeroing both
+    ends, changed nothing. Partial zeroing does leave the backup GPT and the old
+    META behind, which is worth knowing, but it was not the cause. Second, that
+    GRUB's `$cmdpath` could name the disk it was loaded from: it is empty in
+    GRUB 2.12 under OVMF.
+  - **Fix: [talos-builder#11](https://github.com/conallob/talos-builder/pull/11)**
+    (merged) patches Talos so the EFI image embeds an early config that finds the
+    BOOT filesystem by UUID (`search --fs-uuid`), keeping the old prefix as the
+    fallback. Under OVMF it boots `grub.cfg` from the right disk with a blank
+    first disk and with a first disk that has its own `BOOT` partition. **Not yet
+    validated on a CM5**: `lab-ctrl-2` was not flashed with a build that
+    contains it. The talos-builder release has to be rebuilt first.
+  - **What `lab-ctrl-2` was actually flashed with.** The talos-builder image went
+    onto both the eMMC and the NVMe. With the image on both disks, `(hd0,gpt3)`
+    is valid whichever disk is `hd0`, so the old prefix boots; it says nothing
+    about the new patch. It does show `dtparam=pciex1` working: `talosctl get
+    disks --insecure` on `192.168.6.202` lists `nvme0n1` (128GB, `SK900-128GB`)
+    beside `mmcblk0`. Identical images on two disks mean duplicate `EFI`, `BOOT`
+    and `META` labels and UUIDs, so which disk Talos treats as the system disk
+    still has to be checked (`talosctl get systemdisk --insecure`).
+  - `lab-ctrl-3` is in maintenance mode at `192.168.6.203` with **no NVMe
+    attached**, so its disk list shows only the eMMC. That is a baseline; the
+    earlier `PCIe timeout` at the bootloader is untested until the NVMe is refitted.
+* **Decision: the CM5 control planes run on the eMMC first, NVMe later.** Long
+  term `/dev/nvme0n1` is each control plane's system disk and etcd store, but the
+  NVMe path is not ready (the image's GRUB `hd0` assumption until a
+  talos-builder#11 build is flashed; `lab-ctrl-3`'s NVMe not yet seen by its
+  bootloader). So `lab-ctrl-2` and `lab-ctrl-3` join as etcd members with the
+  eMMC as system disk. Tradeoff: etcd's fsync load on eMMC wears it, so this is a
+  stopgap to be replaced by a one-node-at-a-time rebuild onto the NVMe
+  (BOOTSTRAPPING.md, phase 2, untested). Constraints it creates: `lab-ctrl-3`
+  stays without its NVMe until the #11 image is flashed, and `lab-ctrl-2`'s
+  duplicated eMMC and NVMe images must be cleaned up before it joins.
+  `lab-ctrl-2`'s system disk was confirmed as `mmcblk0` with
+  `talosctl get systemdisk --insecure`, but with identical images on both disks
+  that says nothing about where GRUB booted from.
+* **The cluster has no control-plane VIP in use.** Reading the vault's
+  `controlplane.yaml` and `lab-node-1`'s live config for the join, both have
+  `cluster.controlPlane.endpoint` `https://192.168.6.101:6443`, i.e. `lab-node-1`
+  itself, not the `192.168.6.250` that `CLAUDE.md` and
+  `cfg/talos/20260919/patch-network-end0.yaml` describe. A VIP patch for the new
+  control planes would have made `lab-ctrl-3` the only VIP holder for an address
+  nothing uses, so it was dropped (`patch-controlplane-vip.yaml` removed); the
+  join uses `-e 192.168.6.101`. Moving the endpoint to a VIP is a separate
+  change. The vault base also lacks the cluster patches `lab-node-1` carries
+  (Cilium, kubelet TLS bootstrap, Talos API access); the join adds them.
+  `patch-controlplane-scheduling.yaml` is not needed for the join and fails on the
+  vault base (`patch delete: ... lookup failed`): that base's `KubeNodeConfig`
+  already has no taints and no `exclude-from-external-load-balancers` label,
+  matching `lab-node-1`'s live document. It only ever validated against a freshly
+  generated base, which does carry that label, so the first draft of the join
+  command validated here and failed on the real base.
+* **The v1.14.7 CM5 image exists now, so `tuppr` can in principle upgrade CM5
+  nodes.** The first v1.14.7 build failed at the installer step: Talos' `tools`
+  module needs `dis-vulncheck`, which reaches
+  `github.com/ONSdigital/dp-mocking v0.11.0`, and that module's `.info` is a 404
+  from the Go proxy, so `go mod download` fails on a cold cache. Patched in
+  [talos-builder#10](https://github.com/conallob/talos-builder/pull/10) by
+  bumping `dis-vulncheck` in `tools/go.mod`; drop the patch once the Talos
+  release no longer has `ONSdigital` there. The rebuilt release carries
+  `metal-arm64.raw.xz` (its `CONFIG.TXT` ends with `dtparam=pciex1`),
+  `kernel-arm64`, `initramfs-metal-arm64.xz` and `boot.ipxe`, and
+  `ghcr.io/conallob/installer:v1.14.7` exists. Not yet tried through `tuppr`.
+  - `boot.ipxe` carries `sysctl.kernel.kexec_load_disabled=1`, so reboot-style
+    upgrades must not rely on kexec (use `-m powercycle`).
+* **Getting a flashed CM5 onto a newer image, and `talosctl` limits.** In
+  `talosctl` 1.14.7, `--insecure` is accepted by `apply-config`, `get`, `dmesg`,
+  `logs`, `memory`, `meta`, `service`, `support`, `version` and `wipe`, not by
+  `upgrade`, `reboot` or `reset`. So a node in maintenance mode cannot be
+  upgraded from `talosctl`; it has to be reflashed or joined to the cluster
+  first. `talosctl upgrade` writes to the current system disk, not to
+  `machine.install.disk`.
+* **A CM5 cannot netboot through Tinkerbell's iPXE directly.** The Pi EEPROM's
+  network stage fetches a Pi firmware tree over TFTP and cannot run an EFI or
+  iPXE payload, which matches `NETBOOT init failed` in the 2026-11-27 captures.
+  Tinkerbell only becomes useful if U-Boot, loaded from that tree, does its own
+  DHCP and network boot, which has not been shown to work here (`lab-ctrl-2`'s
+  earlier reset after U-Boot suggests it may not). An alternative is serving the
+  Pi firmware tree and the Talos kernel over the console server's TFTP. Neither
+  has been tried.
+
 ## 2026-11-28
 
 * **Self-hosted runners for the other private repos
@@ -40,6 +184,48 @@ tags:
   build. `cloudprober/cloudprober:latest` does: the Home-Assistant-Meadow-Close
   check passed on the runner in 44 seconds, which also confirmed that a
   `docker run -v` bind mount from the workspace works through the dind sidecar.
+
+* `lab-ctrl-3` was flashed over `rpiboot` with the `talos-builder` v1.14.6 CM5
+  image and now boots into Talos maintenance mode at `192.168.6.203` (server
+  `1.14.6`, `talosctl` client `1.14.7`). It is the first CM5 running Talos from
+  this work.
+  - **The NVMe is invisible to Talos, and that is a hardware-level fault, not an
+    image problem.** `talosctl get disks --insecure` lists only the 62GB eMMC
+    `mmcblk0` (plus the boot partitions and loop devices), yet a 128GB NVMe is
+    installed. The Pi bootloader fails to find it before any OS runs: the NVMe
+    stage prints `PCIe timeout: 0x0001e08f` and `Failed to open device: 'nvme'`
+    (found by extracting frames from the 2026-11-27 JetKVM capture at 10 frames
+    a second; the stage is on screen for under a second). `lab-ctrl-2`'s
+    bootloader enumerates its drive fine (`NVME on 0`, `SK900-128GB`). So the
+    PCIe link on this module-and-drive combination does not come up: suspects are
+    seating of the module or the drive, the drive's power, or the slot. Not yet
+    isolated; swapping the two boards' drives would separate drive from slot.
+    `lab.taku.ie/nvme: 128gb` in `cfg/talos/nodes/lab-ctrl-3.yaml` describes the
+    installed hardware and stays; it will not show up as a disk until this is
+    fixed.
+  - **Install disk.** Only the eMMC (`/dev/mmcblk0`) was visible that day, but
+    the design (the comment in `cfg/talos/20260919/control-plane-bootstrap.yaml`)
+    is the NVMe as a control plane's install disk and etcd store. An earlier
+    version of this bullet said the flow was "flash the eMMC, boot maintenance
+    mode, apply config, install to the NVMe". **That is wrong for a flashed
+    disk** (corrected 2026-11-30): the raw image already has a META partition, so
+    Talos counts the node as installed and skips the install step;
+    `machine.install.disk` and `.image` are not used on first boot, and `STATE`
+    and `EPHEMERAL` (so etcd) are created on the disk it booted from. The
+    install-to-NVMe flow only applies to a netboot, where nothing carries META.
+    See the 2026-11-30 entry for the options.
+    `cfg/talos/patch-cm5-controlplane.yaml` is the draft install patch (NVMe,
+    CM5 installer image).
+  - **`tuppr` could not upgrade a CM5 to v1.14.7 that day (since resolved, see
+    2026-11-30).** It reads each node's own
+    `machine.install.image` and only swaps the tag. For CM5 that is a
+    `talos-builder` installer, and neither `ghcr.io/conallob/installer` nor
+    `ghcr.io/talos-rpi5/installer` has a `v1.14.7` tag (both have `v1.14.6`); the
+    `conallob/talos-builder` v1.14.7 release exists with no assets. An upgrade
+    would fail at the image pull. Also, `apps/tinkerbell`'s
+    `intended-installer-image` annotation names the `talos-rpi5` namespace while
+    the image that was flashed came from the `conallob` release, so they disagree
+    about which installer is canonical.
 
 ## 2026-11-27
 
@@ -74,10 +260,17 @@ tags:
     firmware tree, not an EFI binary, so the `snp-arm64.efi` the arch-0 override
     in [#83](https://github.com/conallob/homelab-apps/pull/83) forces is probably
     the wrong payload for this stage. Not proven: the screen does not say why.
-  - `lab-ctrl-3` is a **blank board**: its eMMC partition table is all zeros and
-    no NVMe boot attempt appeared on screen, so it cycles network, every eMMC
-    partition, restart. Its restart counter read 13771, then 13772 within one
-    clip. Netboot or a direct flash is the only way to provision it.
+  - `lab-ctrl-3` is a **blank board**: its eMMC partition table is all zeros, so
+    it cycles network, NVMe, every eMMC partition, restart. Its restart counter
+    read 13771, then 13772 within one clip. Netboot or a direct flash is the
+    only way to provision it. **It has a 128GB NVMe installed that its
+    bootloader cannot see**: the NVMe stage prints `PCIe timeout: 0x0001e08f`
+    and `Failed to open device: 'nvme'` twice, then moves on. That stage scrolls
+    off the screen in under a second, so an earlier version of this entry
+    wrongly said there was no NVMe attempt; it showed up only in a 10 frames a
+    second extraction. Compare `lab-ctrl-2`, whose bootloader prints
+    `NVME on 0` and the drive's model. The failure is at the PCIe link, below
+    the OS, so it is not a Talos image problem (see the 2026-11-28 entry).
   - `lab-ctrl-2` is **not blank**: after about 35s of failed netboot it falls
     through to an `SK900-128GB` NVMe with an EFI partition (`config.txt`,
     `bcm2712-rpi-cm5-cm5io.dtb`), shows the U-Boot splash, then the screen goes
