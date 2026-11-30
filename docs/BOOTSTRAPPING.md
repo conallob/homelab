@@ -146,11 +146,13 @@ talosctl machineconfig patch cfg/talos/controlplane.yaml \
   --patch @cfg/talos/cilium-patch.yaml \
   --patch @cfg/talos/patch-kubelet-server-tls-bootstrap.yaml \
   --patch @cfg/talos/patch-talos-api-access.yaml \
-  --patch @cfg/talos/patch-controlplane-scheduling.yaml \
   --patch @cfg/talos/nodes/lab-ctrl-3.yaml \
   -o /tmp/lab-ctrl-3.yaml
 talosctl validate --config /tmp/lab-ctrl-3.yaml --mode metal
 ```
+   There is no scheduling patch either: the vault base's `KubeNodeConfig` has only the control-plane label and no taints, as on
+   `lab-node-1`, so it is already schedulable, and `patch-controlplane-scheduling.yaml` fails on it (it deletes a label that
+   isn't there). Use that patch only on a freshly generated base.
    There is no VIP patch: the cluster endpoint is `https://192.168.6.101:6443` (`lab-node-1`), not `192.168.6.250`.
    `patch-apiserver-oidc.yaml` is not applied on `lab-node-1` either, so it is left out here.
 4. **Apply to one node, and wait for it to be a healthy etcd member before the next** (joining two at once can lose quorum):

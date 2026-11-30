@@ -79,6 +79,12 @@ tags:
   join uses `-e 192.168.6.101`. Moving the endpoint to a VIP is a separate
   change. The vault base also lacks the cluster patches `lab-node-1` carries
   (Cilium, kubelet TLS bootstrap, Talos API access); the join adds them.
+  `patch-controlplane-scheduling.yaml` is not needed for the join and fails on the
+  vault base (`patch delete: ... lookup failed`): that base's `KubeNodeConfig`
+  already has no taints and no `exclude-from-external-load-balancers` label,
+  matching `lab-node-1`'s live document. It only ever validated against a freshly
+  generated base, which does carry that label, so the first draft of the join
+  command validated here and failed on the real base.
 * **The v1.14.7 CM5 image exists now, so `tuppr` can in principle upgrade CM5
   nodes.** The first v1.14.7 build failed at the installer step: Talos' `tools`
   module needs `dis-vulncheck`, which reaches
