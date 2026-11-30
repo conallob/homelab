@@ -13,6 +13,115 @@ tags:
 
 ## 2026-11-30
 
+* **After the `lab-node-1` reboot, two things stayed broken for about eleven
+  hours: Headlamp sign-in and Argo CD login. Both are fixed.** Neither showed
+  up in any of the checks made at the time (nodes `Ready`, etcd in sync, load
+  moved), and both only appeared when someone tried to sign in.
+  - **Headlamp (fixed).** The two new control planes had no Google `jwt` issuer
+    in their `KubeAuthenticationConfig` (see the entry below), so their
+    apiservers answered Headlamp's ID tokens with 401. Confirmed before changing
+    anything: `accounts.google.com` appeared in `lab-node-1`'s live config and in
+    neither new node's. `talosctl patch mc --patch
+    @cfg/talos/patch-apiserver-oidc.yaml` was applied to `lab-ctrl-3`, then
+    `lab-ctrl-2`; the dry-run diff for each was only `jwt: []` becoming the Google
+    issuer block. The first attempt failed on a v1.11.0 `talosctl` (Linux arm64)
+    with `"KubeAuthenticationConfig" "v1alpha1": not registered`: that client
+    predates the document kind, which the v1.14.7 nodes know. The retry
+    succeeded; the client version used is not recorded. Afterwards both
+    `kube-apiserver` pods were `1/1 Running` with no probe failures, the apiserver
+    logged `OIDC: No x509 certificates provided, will use host's root CA set` (its
+    JWT authenticator initialising), and Headlamp sign-in worked.
+  - **Argo CD (fixed): the UI loaded but login returned 502.** `argocd-server`
+    was healthy: Running, backed by endpoints, `/` and `/healthz` both 200 through
+    the Gateway, and Headlamp on the same Gateway was fine. Its log repeated
+    `http: proxy error: dial tcp 10.99.97.80:5556: connect: connection refused`,
+    the proxy from `/api/dex` to Dex. Root cause: the Dex pod on `lab-ctrl-3`
+    started at 02:02:28 and at 02:02:59 failed to open its Google connector
+    (`lookup accounts.google.com: i/o timeout`), logged `failed to open all
+    connectors (1/1)` and never listened on 5556, while the pod stayed `1/1
+    Running` with 0 restarts and stayed in the Service's endpoints, so nothing
+    restarted it. That pod only existed on `lab-ctrl-3` because the Dex pod on
+    `lab-node-1` was terminated when the node shut down (it was left in `Error`),
+    and its replacement started during the reboot window. Fixed with `kubectl -n
+    argocd rollout restart deploy/argocd-dex-server`: the new pod listened on
+    5556, 5557 and 5558 with no connector error, and login worked.
+  - **A wrong hypothesis, and one still open.** The first guess was a
+    single-replica CoreDNS on the rebooting node. CoreDNS had two replicas (on
+    `lab-ctrl-2` and `lab-node-2`), and a pod pinned to `lab-ctrl-3` resolved
+    `accounts.google.com` fine afterwards, so DNS was not the lasting cause. Why
+    that one lookup timed out at 02:02 is **not known**. Whether the Dex container
+    has a readiness or liveness probe was **not confirmed** (the check was run but
+    its output was not recorded); if it has none, that is why a dead Dex stayed
+    `Ready`, and a probe on Dex's health endpoint would have made the failure
+    visible. Argo CD is installed by hand, not from this repo, so that would be a
+    manual patch on its Deployment.
+  - **Other leftovers from the reboot.** Kubernetes marked the pods on
+    `lab-node-1` as terminated when it shut down, which left five stale pods in
+    `Error` (the old Dex, both `onepassword-connect` replicas, a VPA admission
+    controller). Replacements were already running for all of them (including
+    two healthy `onepassword-connect` pods, so secrets could still refresh) and
+    the stale ones were deleted. Both `onepassword-connect` replacements are on
+    `lab-ctrl-2`, so one node loss would take them both: no spreading
+    constraint, not changed.
+  - **Process lesson.** Rebooting a control plane to rebalance clients is not
+    finished when the node is `Ready` and etcd is in sync. After it, check
+    `kubectl get pods -A` for `Error` pods and pods that started during the
+    window, and sign in to the things that depend on the control plane (Headlamp,
+    Argo CD). The checks I suggested then covered nodes, etcd and load but not
+    these, which is why both problems waited for a user to hit them.
+
+* **`lab-ctrl-2` joined as the third control plane, and the control-plane load
+  moved off `lab-node-1`.** `lab-ctrl-2` took the same path as `lab-ctrl-3`
+  (eMMC system disk, explicit `hostname: lab-ctrl-2`, same patch set,
+  `nodes/lab-ctrl-2.yaml`), after its NVMe was physically removed: with the image
+  on both its eMMC and its NVMe the labels and UUIDs were duplicated, and with a
+  blank NVMe fitted the current image's GRUB stops at `grub>` (see above). It
+  joined as `lab-ctrl-2` in etcd and Kubernetes, `Ready`, system disk `mmcblk0`,
+  a 53 MB database with its raft applied index equal to the index. etcd now has
+  three voting members, so one can be lost or rebooted at a time.
+  - **The load, measured rather than assumed.** `lab-node-1` (the CM4) sat at
+    1661m CPU (42%) and 3.6 GiB (50%) while the CM5s idled at 4-5%. The cause was
+    not workloads, which are tens of millicores each: `kube-apiserver-lab-node-1`
+    alone was 418m and 1.67 GiB while the new apiservers were 25-38m. Cordoning
+    `lab-node-1` therefore did nothing useful, and it would have stopped the
+    pods pinned there by `nodeSelector` (smee) from rescheduling; it was
+    uncordoned.
+  - **Moving the etcd leader (`talosctl etcd forfeit-leadership`) did not help**
+    (the apiserver went up to 595m, `lab-node-1` to 1803m). Root cause: an
+    apiserver only gets new connections, and kubelets, Cilium, Argo CD, Kyverno
+    and the rest already held long-lived watches open against `lab-node-1`'s, so
+    adding two more apiservers moved nothing by itself.
+  - **What did work: rebooting `lab-node-1`**, once etcd had three healthy
+    members and it was not the leader, so its clients reconnected across all
+    three. Its apiserver went from 595m to about 90-150m, the other two took
+    95-220m each, and the node fell to 1107m CPU (28%) and 2.3 GiB (31%).
+    Transient cost: the Cilium agent on it was replaced (a fresh pod name) and ran
+    at 1.4-1.7 cores for about five minutes while it reloaded its eBPF state
+    before settling at about 120m. Probable cause, not confirmed: the pod was
+    marked terminated at node shutdown and the DaemonSet recreated it. The
+    reboot also took the pinned pods (Tinkerbell, the cloudprober pair,
+    onepassword-connect, Argo CD dex, velero) down for its duration.
+  - **What this does not fix.** Anything using `https://192.168.6.101:6443`
+    (the cluster endpoint, in kubeconfigs and talosconfig) still goes to
+    `lab-node-1` alone, and the next restart of any apiserver will skew the
+    spread again in the other direction. A client-facing endpoint that balances
+    all three control planes, with the certificate SANs it needs, is the real fix
+    and is not done.
+  - **Real bug, found after the rebalance: Headlamp sign-in broke.** Both new
+    control planes were joined without `patch-apiserver-oidc.yaml`, so their
+    apiservers had no Google `jwt` issuer and answered Headlamp's ID tokens with
+    401. It stayed hidden while all API traffic went to `lab-node-1`; it surfaced
+    once the reboot spread clients across all three apiservers. The root cause of
+    the miss: the join was planned from a grep of `lab-node-1`'s live config for
+    `oidc`, which never matches (the setting is a `KubeAuthenticationConfig`
+    document with an `accounts.google.com` issuer), and "no match" was read as
+    "not applied". The patch header says control-plane nodes only, so it belonged
+    in the join all along. Fixed the same day (next entry; BOOTSTRAPPING.md now
+    includes the patch). Lesson, again: absence in a grep of a guessed string is
+    not evidence; check for the thing itself.
+  - **Open:** both CM5s register `lab.taku.ie/nvme: 128gb` with no NVMe fitted,
+    which a selector on that label would trust.
+
 * **`lab-ctrl-3` is the second control plane**, running from its eMMC
   (`mmcblk0`, no NVMe fitted), at `192.168.6.203`: `Ready`, with its
   `kube-apiserver`, `kube-controller-manager`, `kube-scheduler` and Cilium pods
@@ -43,10 +152,10 @@ tags:
     bootstrap, Talos API access); and `patch-controlplane-scheduling.yaml` fails
     on it (see the entries below). The lesson is the one from the MAC bug:
     validate against the real inputs, not a regenerated stand-in.
-  - **Open:** etcd now has two voting members and needs both for quorum, so
-    neither `lab-node-1` nor `lab-ctrl-3` should be rebooted until `lab-ctrl-2`
-    joins. `lab-ctrl-3` still carries `lab.taku.ie/nvme: 128gb` with no NVMe
-    fitted.
+  - **While it was the second member**, etcd had two voting members and needed
+    both for quorum, so neither node could be rebooted. That ended when
+    `lab-ctrl-2` joined (above). `lab-ctrl-3` still carries
+    `lab.taku.ie/nvme: 128gb` with no NVMe fitted.
   - **Checked after the join:** `talosctl get systemdisk` reports `mmcblk0`, as
     intended for phase 1. `etcd status` on the new member shows a 53 MB database
     (23 MB in use), not a learner, with its raft applied index (29020670) equal

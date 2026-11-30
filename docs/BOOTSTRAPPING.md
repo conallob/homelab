@@ -138,7 +138,7 @@ talosctl get systemdisk --insecure -n <node-ip>
 talosctl get disks --insecure -n <node-ip>
 ```
 3. **Build and validate the node's config.** The vault's `controlplane.yaml` is a bare generated base, so it lacks the cluster
-   patches that `lab-node-1` carries (Cilium, kubelet TLS bootstrap, Talos API access): add them. Use
+   patches that `lab-node-1` carries (Cilium, kubelet TLS bootstrap, Talos API access, apiserver OIDC): add them. Use
    `patch-cm5-controlplane.yaml` instead of the `-unattended` one for a base with `machine.install`:
 ```
 talosctl machineconfig patch cfg/talos/controlplane.yaml \
@@ -146,6 +146,7 @@ talosctl machineconfig patch cfg/talos/controlplane.yaml \
   --patch @cfg/talos/cilium-patch.yaml \
   --patch @cfg/talos/patch-kubelet-server-tls-bootstrap.yaml \
   --patch @cfg/talos/patch-talos-api-access.yaml \
+  --patch @cfg/talos/patch-apiserver-oidc.yaml \
   --patch @cfg/talos/nodes/lab-ctrl-3.yaml \
   -o /tmp/lab-ctrl-3.yaml
 talosctl validate --config /tmp/lab-ctrl-3.yaml --mode metal
@@ -154,7 +155,10 @@ talosctl validate --config /tmp/lab-ctrl-3.yaml --mode metal
    `lab-node-1`, so it is already schedulable, and `patch-controlplane-scheduling.yaml` fails on it (it deletes a label that
    isn't there). Use that patch only on a freshly generated base.
    There is no VIP patch: the cluster endpoint is `https://192.168.6.101:6443` (`lab-node-1`), not `192.168.6.250`.
-   `patch-apiserver-oidc.yaml` is not applied on `lab-node-1` either, so it is left out here.
+   `patch-apiserver-oidc.yaml` goes in as well: it is what lets the API server accept Headlamp's Google sign-ins, and
+   `lab-node-1` has it. An earlier version of this doc said it was not applied there; that came from grepping the live config
+   for `oidc`, which never matches (the config is a `KubeAuthenticationConfig` document with a Google `jwt` issuer). A control
+   plane without it answers Headlamp with 401 whenever a request reaches that node's apiserver.
 4. **Apply to one node, and wait for it to be a healthy etcd member before the next** (joining two at once can lose quorum):
 ```
 talosctl apply-config --insecure -n 192.168.6.203 -f /tmp/lab-ctrl-3.yaml
