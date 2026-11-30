@@ -130,8 +130,8 @@ bin/op-vault get talos/20260920/controlplane.yaml cfg/talos/controlplane.yaml
 talosctl -n <lab-node-1-ip> get machineconfig -o yaml | less
 grep -n -A4 -E 'UnattendedInstallConfig|^  install:|Layer2VIPConfig|vip:' cfg/talos/controlplane.yaml
 ```
-   A base with `UnattendedInstallConfig` rejects `machine.install`: patch that kind instead (see the header of
-   `cfg/talos/patch-cm5-controlplane.yaml`).
+   A base with `UnattendedInstallConfig` rejects `machine.install`: use `cfg/talos/patch-cm5-controlplane-unattended.yaml`
+   in place of `patch-cm5-controlplane.yaml`.
 2. **Check the node booted from the eMMC and has one Talos image on it:**
 ```
 talosctl get systemdisk --insecure -n <node-ip>
