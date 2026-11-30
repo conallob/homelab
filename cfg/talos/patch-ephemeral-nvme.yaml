@@ -1,0 +1,9 @@
+# Only if the node's system disk is the eMMC: put EPHEMERAL (and so etcd) on the NVMe instead.
+# Not needed when the node booted from the NVMe, where EPHEMERAL is already on it.
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: EPHEMERAL
+provisioning:
+  diskSelector:
+    match: disk.transport == "nvme"
+  minSize: 20GiB

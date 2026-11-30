@@ -1,0 +1,8 @@
+# Install settings for the CM5 control planes (lab-ctrl-2, lab-ctrl-3): the CM5 installer from talos-builder, onto the NVMe.
+# The disk is only used by a real install (netboot). A flashed disk already has META, so Talos skips install and runs
+# from the disk it booted: check `talosctl get systemdisk` before relying on this. `tuppr` reuses the image for upgrades.
+# A base with an UnattendedInstallConfig document (talosctl 1.14 gen) rejects machine.install; patch that kind instead.
+machine:
+  install:
+    disk: /dev/nvme0n1
+    image: ghcr.io/conallob/installer:v1.14.7

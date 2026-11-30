@@ -105,6 +105,48 @@ talosctl config endpoint <control_plane_IP_1> <control_plane_IP_2> <control_plan
 talosctl kubeconfig --nodes <control-plane-IP>
 ```
 
+## Join the CM5 control planes (lab-ctrl-2, lab-ctrl-3)
+
+These join the existing cluster (today `lab-node-1` is the only control plane) as extra etcd members. They need the cluster
+secrets, so use the vault's `controlplane.yaml`, not a freshly generated one. Run from the repo root with
+`TALOSCONFIG=cfg/talos/talosconfig`.
+
+1. **Fetch the config** and check it against what is running, so the patches below are not applied twice:
+```
+bin/op-vault get talos/20260920/controlplane.yaml cfg/talos/controlplane.yaml
+talosctl -n <lab-node-1-ip> get machineconfig -o yaml | less
+grep -n -A4 -E 'UnattendedInstallConfig|^  install:|Layer2VIPConfig|vip:' cfg/talos/controlplane.yaml
+```
+   A base with `UnattendedInstallConfig` rejects `machine.install`: patch that kind instead (see the header of
+   `cfg/talos/patch-cm5-controlplane.yaml`).
+2. **Check where the node booted from.** A flashed disk already has META, so Talos does not install and puts `STATE` and
+   `EPHEMERAL` (etcd) on the disk it booted from:
+```
+talosctl get systemdisk --insecure -n <node-ip>
+talosctl get disks --insecure -n <node-ip>
+```
+   If the system disk is the eMMC, add `cfg/talos/patch-ephemeral-nvme.yaml` to move `EPHEMERAL` to the NVMe, or flash the
+   image to the NVMe. A node with no NVMe fitted (lab-ctrl-3 at the time of writing) would keep etcd on the eMMC: fit it first.
+3. **Build and validate the node's config:**
+```
+talosctl machineconfig patch cfg/talos/controlplane.yaml \
+  --patch @cfg/talos/patch-cm5-controlplane.yaml \
+  --patch @cfg/talos/patch-controlplane-vip.yaml \
+  --patch @cfg/talos/patch-controlplane-scheduling.yaml \
+  --patch @cfg/talos/nodes/lab-ctrl-2.yaml \
+  -o /tmp/lab-ctrl-2.yaml
+talosctl validate --config /tmp/lab-ctrl-2.yaml --mode metal
+```
+   Add the cluster patches (`cilium-patch.yaml`, `patch-kubelet-server-tls-bootstrap.yaml`, `patch-apiserver-oidc.yaml`,
+   `patch-talos-api-access.yaml`) only if step 1 shows the vault config lacks them.
+4. **Apply to one node, and wait for it to be a healthy etcd member before the next:**
+```
+talosctl apply-config --insecure -n 192.168.6.202 -f /tmp/lab-ctrl-2.yaml
+talosctl -e 192.168.6.250 -n 192.168.6.202 etcd members
+kubectl get nodes
+```
+   Then repeat for `lab-ctrl-3` (`192.168.6.203`, `nodes/lab-ctrl-3.yaml`). Joining two members at once can lose quorum.
+
 ## Install CNI
 
 Install Cilium via Helm per https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium, without `kube-proxy` and with `gateway-api`.
