@@ -13,6 +13,46 @@ tags:
 
 ## 2026-11-30
 
+* **`lab-ctrl-2` joined as the third control plane, and the control-plane load
+  moved off `lab-node-1`.** `lab-ctrl-2` took the same path as `lab-ctrl-3`
+  (eMMC system disk, explicit `hostname: lab-ctrl-2`, same patch set,
+  `nodes/lab-ctrl-2.yaml`), after its NVMe was physically removed: with the image
+  on both its eMMC and its NVMe the labels and UUIDs were duplicated, and with a
+  blank NVMe fitted the current image's GRUB stops at `grub>` (see above). It
+  joined as `lab-ctrl-2` in etcd and Kubernetes, `Ready`, system disk `mmcblk0`,
+  a 53 MB database with its raft applied index equal to the index. etcd now has
+  three voting members, so one can be lost or rebooted at a time.
+  - **The load, measured rather than assumed.** `lab-node-1` (the CM4) sat at
+    1661m CPU (42%) and 3.6 GiB (50%) while the CM5s idled at 4-5%. The cause was
+    not workloads, which are tens of millicores each: `kube-apiserver-lab-node-1`
+    alone was 418m and 1.67 GiB while the new apiservers were 25-38m. Cordoning
+    `lab-node-1` therefore did nothing useful, and it would have stopped the
+    pods pinned there by `nodeSelector` (smee) from rescheduling; it was
+    uncordoned.
+  - **Moving the etcd leader (`talosctl etcd forfeit-leadership`) did not help**
+    (the apiserver went up to 595m, `lab-node-1` to 1803m). Root cause: an
+    apiserver only gets new connections, and kubelets, Cilium, Argo CD, Kyverno
+    and the rest already held long-lived watches open against `lab-node-1`'s, so
+    adding two more apiservers moved nothing by itself.
+  - **What did work: rebooting `lab-node-1`**, once etcd had three healthy
+    members and it was not the leader, so its clients reconnected across all
+    three. Its apiserver went from 595m to about 90-150m, the other two took
+    95-220m each, and the node fell to 1107m CPU (28%) and 2.3 GiB (31%).
+    Transient cost: the Cilium agent on it was replaced (a fresh pod name) and ran
+    at 1.4-1.7 cores for about five minutes while it reloaded its eBPF state
+    before settling at about 120m. Probable cause, not confirmed: the pod was
+    marked terminated at node shutdown and the DaemonSet recreated it. The
+    reboot also took the pinned pods (Tinkerbell, the cloudprober pair,
+    onepassword-connect, Argo CD dex, velero) down for its duration.
+  - **What this does not fix.** Anything using `https://192.168.6.101:6443`
+    (the cluster endpoint, in kubeconfigs and talosconfig) still goes to
+    `lab-node-1` alone, and the next restart of any apiserver will skew the
+    spread again in the other direction. A client-facing endpoint that balances
+    all three control planes, with the certificate SANs it needs, is the real fix
+    and is not done.
+  - **Open:** both CM5s register `lab.taku.ie/nvme: 128gb` with no NVMe fitted,
+    which a selector on that label would trust.
+
 * **`lab-ctrl-3` is the second control plane**, running from its eMMC
   (`mmcblk0`, no NVMe fitted), at `192.168.6.203`: `Ready`, with its
   `kube-apiserver`, `kube-controller-manager`, `kube-scheduler` and Cilium pods
@@ -43,10 +83,10 @@ tags:
     bootstrap, Talos API access); and `patch-controlplane-scheduling.yaml` fails
     on it (see the entries below). The lesson is the one from the MAC bug:
     validate against the real inputs, not a regenerated stand-in.
-  - **Open:** etcd now has two voting members and needs both for quorum, so
-    neither `lab-node-1` nor `lab-ctrl-3` should be rebooted until `lab-ctrl-2`
-    joins. `lab-ctrl-3` still carries `lab.taku.ie/nvme: 128gb` with no NVMe
-    fitted.
+  - **While it was the second member**, etcd had two voting members and needed
+    both for quorum, so neither node could be rebooted. That ended when
+    `lab-ctrl-2` joined (above). `lab-ctrl-3` still carries
+    `lab.taku.ie/nvme: 128gb` with no NVMe fitted.
   - **Checked after the join:** `talosctl get systemdisk` reports `mmcblk0`, as
     intended for phase 1. `etcd status` on the new member shows a 53 MB database
     (23 MB in use), not a learner, with its raft applied index (29020670) equal
