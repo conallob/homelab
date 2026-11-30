@@ -13,6 +13,63 @@ tags:
 
 ## 2026-11-30
 
+* **After the `lab-node-1` reboot, two things stayed broken for about eleven
+  hours: Headlamp sign-in and Argo CD login. Both are fixed.** Neither showed
+  up in any of the checks made at the time (nodes `Ready`, etcd in sync, load
+  moved), and both only appeared when someone tried to sign in.
+  - **Headlamp (fixed).** The two new control planes had no Google `jwt` issuer
+    in their `KubeAuthenticationConfig` (see the entry below), so their
+    apiservers answered Headlamp's ID tokens with 401. Confirmed before changing
+    anything: `accounts.google.com` appeared in `lab-node-1`'s live config and in
+    neither new node's. `talosctl patch mc --patch
+    @cfg/talos/patch-apiserver-oidc.yaml` was applied to `lab-ctrl-3`, then
+    `lab-ctrl-2`; the dry-run diff for each was only `jwt: []` becoming the Google
+    issuer block. The first attempt failed on a v1.11.0 `talosctl` (Linux arm64)
+    with `"KubeAuthenticationConfig" "v1alpha1": not registered`: that client
+    predates the document kind, which the v1.14.7 nodes know. The retry
+    succeeded; the client version used is not recorded. Afterwards both
+    `kube-apiserver` pods were `1/1 Running` with no probe failures, the apiserver
+    logged `OIDC: No x509 certificates provided, will use host's root CA set` (its
+    JWT authenticator initialising), and Headlamp sign-in worked.
+  - **Argo CD (fixed): the UI loaded but login returned 502.** `argocd-server`
+    was healthy: Running, backed by endpoints, `/` and `/healthz` both 200 through
+    the Gateway, and Headlamp on the same Gateway was fine. Its log repeated
+    `http: proxy error: dial tcp 10.99.97.80:5556: connect: connection refused`,
+    the proxy from `/api/dex` to Dex. Root cause: the Dex pod on `lab-ctrl-3`
+    started at 02:02:28 and at 02:02:59 failed to open its Google connector
+    (`lookup accounts.google.com: i/o timeout`), logged `failed to open all
+    connectors (1/1)` and never listened on 5556, while the pod stayed `1/1
+    Running` with 0 restarts and stayed in the Service's endpoints, so nothing
+    restarted it. That pod only existed on `lab-ctrl-3` because the Dex pod on
+    `lab-node-1` was terminated when the node shut down (it was left in `Error`),
+    and its replacement started during the reboot window. Fixed with `kubectl -n
+    argocd rollout restart deploy/argocd-dex-server`: the new pod listened on
+    5556, 5557 and 5558 with no connector error, and login worked.
+  - **A wrong hypothesis, and one still open.** The first guess was a
+    single-replica CoreDNS on the rebooting node. CoreDNS had two replicas (on
+    `lab-ctrl-2` and `lab-node-2`), and a pod pinned to `lab-ctrl-3` resolved
+    `accounts.google.com` fine afterwards, so DNS was not the lasting cause. Why
+    that one lookup timed out at 02:02 is **not known**. Whether the Dex container
+    has a readiness or liveness probe was **not confirmed** (the check was run but
+    its output was not recorded); if it has none, that is why a dead Dex stayed
+    `Ready`, and a probe on Dex's health endpoint would have made the failure
+    visible. Argo CD is installed by hand, not from this repo, so that would be a
+    manual patch on its Deployment.
+  - **Other leftovers from the reboot.** Kubernetes marked the pods on
+    `lab-node-1` as terminated when it shut down, which left five stale pods in
+    `Error` (the old Dex, both `onepassword-connect` replicas, a VPA admission
+    controller). Replacements were already running for all of them (including
+    two healthy `onepassword-connect` pods, so secrets could still refresh) and
+    the stale ones were deleted. Both `onepassword-connect` replacements are on
+    `lab-ctrl-2`, so one node loss would take them both: no spreading
+    constraint, not changed.
+  - **Process lesson.** Rebooting a control plane to rebalance clients is not
+    finished when the node is `Ready` and etcd is in sync. After it, check
+    `kubectl get pods -A` for `Error` pods and pods that started during the
+    window, and sign in to the things that depend on the control plane (Headlamp,
+    Argo CD). The checks I suggested then covered nodes, etcd and load but not
+    these, which is why both problems waited for a user to hit them.
+
 * **`lab-ctrl-2` joined as the third control plane, and the control-plane load
   moved off `lab-node-1`.** `lab-ctrl-2` took the same path as `lab-ctrl-3`
   (eMMC system disk, explicit `hostname: lab-ctrl-2`, same patch set,
@@ -59,9 +116,9 @@ tags:
     `oidc`, which never matches (the setting is a `KubeAuthenticationConfig`
     document with an `accounts.google.com` issuer), and "no match" was read as
     "not applied". The patch header says control-plane nodes only, so it belonged
-    in the join all along. Fix: apply it to each new node, one at a time
-    (BOOTSTRAPPING.md now includes it). Lesson, again: absence in a grep of a
-    guessed string is not evidence; check for the thing itself.
+    in the join all along. Fixed the same day (next entry; BOOTSTRAPPING.md now
+    includes the patch). Lesson, again: absence in a grep of a guessed string is
+    not evidence; check for the thing itself.
   - **Open:** both CM5s register `lab.taku.ie/nvme: 128gb` with no NVMe fitted,
     which a selector on that label would trust.
 
