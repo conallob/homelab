@@ -128,7 +128,7 @@ fitted, the NVMe can be `hd0` and the node stops at `grub>` (see [CHANGELOG](CHA
 ```
 bin/op-vault get talos/20260920/controlplane.yaml cfg/talos/controlplane.yaml
 talosctl -n <lab-node-1-ip> get machineconfig -o yaml | less
-grep -n -A4 -E 'UnattendedInstallConfig|^  install:|Layer2VIPConfig|vip:' cfg/talos/controlplane.yaml
+grep -n -A4 -E 'UnattendedInstallConfig|^  install:' cfg/talos/controlplane.yaml
 ```
    A base with `UnattendedInstallConfig` rejects `machine.install`: use `cfg/talos/patch-cm5-controlplane-unattended.yaml`
    in place of `patch-cm5-controlplane.yaml`.
@@ -137,22 +137,26 @@ grep -n -A4 -E 'UnattendedInstallConfig|^  install:|Layer2VIPConfig|vip:' cfg/ta
 talosctl get systemdisk --insecure -n <node-ip>
 talosctl get disks --insecure -n <node-ip>
 ```
-3. **Build and validate the node's config:**
+3. **Build and validate the node's config.** The vault's `controlplane.yaml` is a bare generated base, so it lacks the cluster
+   patches that `lab-node-1` carries (Cilium, kubelet TLS bootstrap, Talos API access): add them. Use
+   `patch-cm5-controlplane.yaml` instead of the `-unattended` one for a base with `machine.install`:
 ```
 talosctl machineconfig patch cfg/talos/controlplane.yaml \
-  --patch @cfg/talos/patch-cm5-controlplane.yaml \
-  --patch @cfg/talos/patch-controlplane-vip.yaml \
+  --patch @cfg/talos/patch-cm5-controlplane-unattended.yaml \
+  --patch @cfg/talos/cilium-patch.yaml \
+  --patch @cfg/talos/patch-kubelet-server-tls-bootstrap.yaml \
+  --patch @cfg/talos/patch-talos-api-access.yaml \
   --patch @cfg/talos/patch-controlplane-scheduling.yaml \
   --patch @cfg/talos/nodes/lab-ctrl-3.yaml \
   -o /tmp/lab-ctrl-3.yaml
 talosctl validate --config /tmp/lab-ctrl-3.yaml --mode metal
 ```
-   Add the cluster patches (`cilium-patch.yaml`, `patch-kubelet-server-tls-bootstrap.yaml`, `patch-apiserver-oidc.yaml`,
-   `patch-talos-api-access.yaml`) only if step 1 shows the vault config lacks them.
+   There is no VIP patch: the cluster endpoint is `https://192.168.6.101:6443` (`lab-node-1`), not `192.168.6.250`.
+   `patch-apiserver-oidc.yaml` is not applied on `lab-node-1` either, so it is left out here.
 4. **Apply to one node, and wait for it to be a healthy etcd member before the next** (joining two at once can lose quorum):
 ```
 talosctl apply-config --insecure -n 192.168.6.203 -f /tmp/lab-ctrl-3.yaml
-talosctl -e 192.168.6.250 -n 192.168.6.203 etcd members
+talosctl -e 192.168.6.101 -n 192.168.6.203 etcd members
 kubectl get nodes
 ```
    Do `lab-ctrl-3` first (`192.168.6.203`); `lab-ctrl-2` (`192.168.6.202`, `nodes/lab-ctrl-2.yaml`) once its eMMC is

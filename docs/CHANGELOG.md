@@ -69,6 +69,16 @@ tags:
   `lab-ctrl-2`'s system disk was confirmed as `mmcblk0` with
   `talosctl get systemdisk --insecure`, but with identical images on both disks
   that says nothing about where GRUB booted from.
+* **The cluster has no control-plane VIP in use.** Reading the vault's
+  `controlplane.yaml` and `lab-node-1`'s live config for the join, both have
+  `cluster.controlPlane.endpoint` `https://192.168.6.101:6443`, i.e. `lab-node-1`
+  itself, not the `192.168.6.250` that `CLAUDE.md` and
+  `cfg/talos/20260919/patch-network-end0.yaml` describe. A VIP patch for the new
+  control planes would have made `lab-ctrl-3` the only VIP holder for an address
+  nothing uses, so it was dropped (`patch-controlplane-vip.yaml` removed); the
+  join uses `-e 192.168.6.101`. Moving the endpoint to a VIP is a separate
+  change. The vault base also lacks the cluster patches `lab-node-1` carries
+  (Cilium, kubelet TLS bootstrap, Talos API access); the join adds them.
 * **The v1.14.7 CM5 image exists now, so `tuppr` can in principle upgrade CM5
   nodes.** The first v1.14.7 build failed at the installer step: Talos' `tools`
   module needs `dis-vulncheck`, which reaches

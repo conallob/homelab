@@ -69,7 +69,7 @@ kubectl apply -f cfg/talos/cilium-lb.yaml
 |---------|-----------|
 | Lab subnet | `192.168.6.0/23` (domain: `lab.taku.ie`) |
 | DHCP range | `192.168.6.10–192.168.6.254` |
-| Control plane VIP | `192.168.6.250` |
+| Control plane VIP | `192.168.6.250` (in the 20260919 patches only; the live cluster endpoint is `lab-node-1`, `192.168.6.101`) |
 | Console server / dnsmasq | `192.168.6.254` |
 | lab-gateway (`*.lab.taku.ie`) | `192.168.7.1` |
 | Cloudprober LoadBalancer (HTTP 9313, gRPC 9314) | `192.168.7.2` |

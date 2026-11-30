@@ -1,6 +1,0 @@
-# The shared control-plane VIP, in the Talos 1.14 document form. The older machine.network.interfaces[].vip in
-# 20260919/patch-network-end0.yaml is rejected on a 1.14-generated base (its nameservers clash with ResolverConfig).
-apiVersion: v1alpha1
-kind: Layer2VIPConfig
-name: 192.168.6.250
-link: end0
