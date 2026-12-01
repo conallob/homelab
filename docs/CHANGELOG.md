@@ -11,6 +11,19 @@ tags:
 ---
 # Changelog
 
+## 2026-12-01
+
+* Added Longhorn as the cluster's CSI -- see
+  [decisions/003-longhorn-csi.md](decisions/003-longhorn-csi.md) for why,
+  and the node-selection-by-label approach. `cfg/talos/patch-longhorn-nvme.yaml`
+  (new) dedicates each storage node's NVMe free space (after `EPHEMERAL`)
+  to Longhorn, auto-mounted at `/var/mnt/longhorn`; `lab-node-2` and
+  `lab-node-3` (the two nodes with a real 1TB NVMe) get the matching
+  `node.longhorn.io/create-default-disk` label. `apps/longhorn` in
+  [homelab-apps](https://github.com/conallob/homelab-apps) is a separate PR
+  there.
+
+
 ## 2026-11-30
 
 * `lab-ctrl-2` was recorded as Shack Switch port 10 -- actually port 7.
