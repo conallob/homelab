@@ -13,6 +13,11 @@ tags:
 
 ## 2026-11-30
 
+* `lab-ctrl-2` was recorded as Shack Switch port 10 -- actually port 7.
+  Fixed here (`docs/HARDWARE.md`) and in
+  [homelab-apps](https://github.com/conallob/homelab-apps)'s
+  `apps/unifi-power-controller/values.yaml` (`nodes.lab-ctrl-2.port`).
+
 * **After the `lab-node-1` reboot, two things stayed broken for about eleven
   hours: Headlamp sign-in and Argo CD login. Both are fixed.** Neither showed
   up in any of the checks made at the time (nodes `Ready`, etcd in sync, load
