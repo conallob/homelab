@@ -11,6 +11,640 @@ tags:
 ---
 # Changelog
 
+## 2026-12-01
+
+* **Real bug:** Longhorn's `longhorn-manager` pods crashlooped on every
+  CM4 `lab-node-<N>` immediately after
+  [decisions/003-longhorn-csi.md](decisions/003-longhorn-csi.md) synced --
+  `failed to check environment, please make sure you have iscsiadm/
+  open-iscsi installed on the host ... nsenter: failed to execute
+  iscsiadm: No such file or directory`. Root cause, traced to the actual
+  schematic content (not guessed): the CM4 schematic in use
+  (`6b700850e8...`, see 2026-09-19 below) carries no Talos system
+  extensions at all -- `iscsi-tools` (what the crash names) and
+  `util-linux-tools` (Longhorn's other commonly-needed one) were never
+  on these nodes' images. Generated a new schematic
+  (`4d3af2e8595753f0e4df3ee2c49a61f47188781fb21df7d02da09d79631f11f1`)
+  carrying the same overlay/console args plus both extensions; each of
+  the 6 CM4 nodes needs `talosctl upgrade --image
+  factory.talos.dev/installer/4d3af2e8...:v1.14.7` to pick it up --
+  this is a one-time manual step, `cfg/talos/nodes/<node>.yaml`'s
+  per-node patches don't carry installer-image references.
+
+* Added Longhorn as the cluster's CSI -- see
+  [decisions/003-longhorn-csi.md](decisions/003-longhorn-csi.md) for why,
+  and the node-selection-by-label approach. `cfg/talos/patch-longhorn-nvme.yaml`
+  (new) dedicates each storage node's NVMe free space (after `EPHEMERAL`)
+  to Longhorn, auto-mounted at `/var/mnt/longhorn`; `lab-node-2` and
+  `lab-node-3` (the two nodes with a real 1TB NVMe) get the matching
+  `node.longhorn.io/create-default-disk` label. `apps/longhorn` in
+  [homelab-apps](https://github.com/conallob/homelab-apps) is a separate PR
+  there.
+
+* Installed [Skyhook Radar](https://github.com/skyhook-io/radar) as
+  `apps/radar` in [homelab-apps](https://github.com/conallob/homelab-apps)
+  ([homelab-apps#106](https://github.com/conallob/homelab-apps/pull/106),
+  [#107](https://github.com/conallob/homelab-apps/pull/107),
+  [#110](https://github.com/conallob/homelab-apps/pull/110)) -- a read-only
+  Kubernetes MCP server + web UI, so Claude can inspect the cluster
+  directly instead of relaying every `kubectl`/`argocd` command through a
+  person. Deliberately read-only on three independent layers: the chart's
+  default ClusterRole is `get/list/watch` only, `--mcp-read-only` drops
+  write tools from the MCP catalog entirely, and the signed-in OIDC
+  identity (reusing the shared "Homelab SSO" Google client, see below) is
+  bound to a dedicated read-only ClusterRole, never cluster-admin. Also
+  wired up Radar's own Argo CD API integration (a dedicated, read-only
+  `radar` local Argo CD account) for sync status/history in its GitOps
+  views. Served at `https://radar.lab.taku.ie` (renamed from
+  `radar-mcp.lab.taku.ie` after the first pass).
+
+* **Real bug:** after enabling Google OIDC on Radar, its own web UI showed
+  most CRDs (Argo, Cilium, cert-manager, Longhorn, ...) correctly but
+  `tuppr.home-operations.com`'s `KubernetesUpgrade`/`TalosUpgrade`
+  (`apps/tuppr`) as "no access" -- even though Radar's ServiceAccount
+  itself could already read them (`kubectl auth can-i list
+  applications.argoproj.io --as=system:serviceaccount:radar:radar` => yes).
+  Root cause: Radar gates every cluster-scoped kind and CRD a *second*
+  time, per-kind, against the *signed-in user's own* RBAC, separately from
+  its ServiceAccount's -- and the built-in `view` ClusterRole we'd bound
+  that identity to only covers CRDs whose own chart opts into
+  view/edit/admin aggregation itself, which most popular projects do
+  (Argo, Cilium, cert-manager, Longhorn) but narrower ones like tuppr
+  don't. Fixed by replacing that `view` binding with a dedicated wildcard
+  `get/list/watch` ClusterRole for the same identity
+  ([homelab-apps#108](https://github.com/conallob/homelab-apps/pull/108))
+  -- still strictly read-only, just not chasing every CRD group by name.
+  That fix's first attempt failed sync outright with `roleRef: ... field
+  is immutable`: a `ClusterRoleBinding`'s `roleRef` can't be repointed at a
+  different `ClusterRole` in place, so the binding had to be renamed
+  rather than edited
+  ([homelab-apps#109](https://github.com/conallob/homelab-apps/pull/109)).
+
+* Exposed Longhorn's UI at `https://longhorn.lab.taku.ie`
+  ([homelab-apps#112](https://github.com/conallob/homelab-apps/pull/112))
+  -- it had no `HTTPRoute` at all before this, only reachable via
+  `kubectl port-forward`. Fronted by `oauth2-proxy` rather than exposed
+  directly, same pattern as Tinkerbell: the dashboard has no auth of its
+  own and can delete/detach volumes, and its `longhorn-frontend` Service
+  is a plain ClusterIP with no network restriction, so a
+  `CiliumNetworkPolicy` now restricts it to only `oauth2-proxy`.
+
+
+## 2026-11-30
+
+* `lab-ctrl-2` was recorded as Shack Switch port 10 -- actually port 7.
+  Fixed here (`docs/HARDWARE.md`) and in
+  [homelab-apps](https://github.com/conallob/homelab-apps)'s
+  `apps/unifi-power-controller/values.yaml` (`nodes.lab-ctrl-2.port`).
+
+* **After the `lab-node-1` reboot, two things stayed broken for about eleven
+  hours: Headlamp sign-in and Argo CD login. Both are fixed.** Neither showed
+  up in any of the checks made at the time (nodes `Ready`, etcd in sync, load
+  moved), and both only appeared when someone tried to sign in.
+  - **Headlamp (fixed).** The two new control planes had no Google `jwt` issuer
+    in their `KubeAuthenticationConfig` (see the entry below), so their
+    apiservers answered Headlamp's ID tokens with 401. Confirmed before changing
+    anything: `accounts.google.com` appeared in `lab-node-1`'s live config and in
+    neither new node's. `talosctl patch mc --patch
+    @cfg/talos/patch-apiserver-oidc.yaml` was applied to `lab-ctrl-3`, then
+    `lab-ctrl-2`; the dry-run diff for each was only `jwt: []` becoming the Google
+    issuer block. The first attempt failed on a v1.11.0 `talosctl` (Linux arm64)
+    with `"KubeAuthenticationConfig" "v1alpha1": not registered`: that client
+    predates the document kind, which the v1.14.7 nodes know. The retry
+    succeeded; the client version used is not recorded. Afterwards both
+    `kube-apiserver` pods were `1/1 Running` with no probe failures, the apiserver
+    logged `OIDC: No x509 certificates provided, will use host's root CA set` (its
+    JWT authenticator initialising), and Headlamp sign-in worked.
+  - **Argo CD (fixed): the UI loaded but login returned 502.** `argocd-server`
+    was healthy: Running, backed by endpoints, `/` and `/healthz` both 200 through
+    the Gateway, and Headlamp on the same Gateway was fine. Its log repeated
+    `http: proxy error: dial tcp 10.99.97.80:5556: connect: connection refused`,
+    the proxy from `/api/dex` to Dex. Root cause: the Dex pod on `lab-ctrl-3`
+    started at 02:02:28 and at 02:02:59 failed to open its Google connector
+    (`lookup accounts.google.com: i/o timeout`), logged `failed to open all
+    connectors (1/1)` and never listened on 5556, while the pod stayed `1/1
+    Running` with 0 restarts and stayed in the Service's endpoints, so nothing
+    restarted it. That pod only existed on `lab-ctrl-3` because the Dex pod on
+    `lab-node-1` was terminated when the node shut down (it was left in `Error`),
+    and its replacement started during the reboot window. Fixed with `kubectl -n
+    argocd rollout restart deploy/argocd-dex-server`: the new pod listened on
+    5556, 5557 and 5558 with no connector error, and login worked.
+  - **A wrong hypothesis, and one still open.** The first guess was a
+    single-replica CoreDNS on the rebooting node. CoreDNS had two replicas (on
+    `lab-ctrl-2` and `lab-node-2`), and a pod pinned to `lab-ctrl-3` resolved
+    `accounts.google.com` fine afterwards, so DNS was not the lasting cause. Why
+    that one lookup timed out at 02:02 is **not known**. Whether the Dex container
+    has a readiness or liveness probe was **not confirmed** (the check was run but
+    its output was not recorded); if it has none, that is why a dead Dex stayed
+    `Ready`, and a probe on Dex's health endpoint would have made the failure
+    visible. Argo CD is installed by hand, not from this repo, so that would be a
+    manual patch on its Deployment.
+  - **Other leftovers from the reboot.** Kubernetes marked the pods on
+    `lab-node-1` as terminated when it shut down, which left five stale pods in
+    `Error` (the old Dex, both `onepassword-connect` replicas, a VPA admission
+    controller). Replacements were already running for all of them (including
+    two healthy `onepassword-connect` pods, so secrets could still refresh) and
+    the stale ones were deleted. Both `onepassword-connect` replacements are on
+    `lab-ctrl-2`, so one node loss would take them both: no spreading
+    constraint, not changed.
+  - **Process lesson.** Rebooting a control plane to rebalance clients is not
+    finished when the node is `Ready` and etcd is in sync. After it, check
+    `kubectl get pods -A` for `Error` pods and pods that started during the
+    window, and sign in to the things that depend on the control plane (Headlamp,
+    Argo CD). The checks I suggested then covered nodes, etcd and load but not
+    these, which is why both problems waited for a user to hit them.
+
+* **`lab-ctrl-2` joined as the third control plane, and the control-plane load
+  moved off `lab-node-1`.** `lab-ctrl-2` took the same path as `lab-ctrl-3`
+  (eMMC system disk, explicit `hostname: lab-ctrl-2`, same patch set,
+  `nodes/lab-ctrl-2.yaml`), after its NVMe was physically removed: with the image
+  on both its eMMC and its NVMe the labels and UUIDs were duplicated, and with a
+  blank NVMe fitted the current image's GRUB stops at `grub>` (see above). It
+  joined as `lab-ctrl-2` in etcd and Kubernetes, `Ready`, system disk `mmcblk0`,
+  a 53 MB database with its raft applied index equal to the index. etcd now has
+  three voting members, so one can be lost or rebooted at a time.
+  - **The load, measured rather than assumed.** `lab-node-1` (the CM4) sat at
+    1661m CPU (42%) and 3.6 GiB (50%) while the CM5s idled at 4-5%. The cause was
+    not workloads, which are tens of millicores each: `kube-apiserver-lab-node-1`
+    alone was 418m and 1.67 GiB while the new apiservers were 25-38m. Cordoning
+    `lab-node-1` therefore did nothing useful, and it would have stopped the
+    pods pinned there by `nodeSelector` (smee) from rescheduling; it was
+    uncordoned.
+  - **Moving the etcd leader (`talosctl etcd forfeit-leadership`) did not help**
+    (the apiserver went up to 595m, `lab-node-1` to 1803m). Root cause: an
+    apiserver only gets new connections, and kubelets, Cilium, Argo CD, Kyverno
+    and the rest already held long-lived watches open against `lab-node-1`'s, so
+    adding two more apiservers moved nothing by itself.
+  - **What did work: rebooting `lab-node-1`**, once etcd had three healthy
+    members and it was not the leader, so its clients reconnected across all
+    three. Its apiserver went from 595m to about 90-150m, the other two took
+    95-220m each, and the node fell to 1107m CPU (28%) and 2.3 GiB (31%).
+    Transient cost: the Cilium agent on it was replaced (a fresh pod name) and ran
+    at 1.4-1.7 cores for about five minutes while it reloaded its eBPF state
+    before settling at about 120m. Probable cause, not confirmed: the pod was
+    marked terminated at node shutdown and the DaemonSet recreated it. The
+    reboot also took the pinned pods (Tinkerbell, the cloudprober pair,
+    onepassword-connect, Argo CD dex, velero) down for its duration.
+  - **What this does not fix.** Anything using `https://192.168.6.101:6443`
+    (the cluster endpoint, in kubeconfigs and talosconfig) still goes to
+    `lab-node-1` alone, and the next restart of any apiserver will skew the
+    spread again in the other direction. A client-facing endpoint that balances
+    all three control planes, with the certificate SANs it needs, is the real fix
+    and is not done.
+  - **Real bug, found after the rebalance: Headlamp sign-in broke.** Both new
+    control planes were joined without `patch-apiserver-oidc.yaml`, so their
+    apiservers had no Google `jwt` issuer and answered Headlamp's ID tokens with
+    401. It stayed hidden while all API traffic went to `lab-node-1`; it surfaced
+    once the reboot spread clients across all three apiservers. The root cause of
+    the miss: the join was planned from a grep of `lab-node-1`'s live config for
+    `oidc`, which never matches (the setting is a `KubeAuthenticationConfig`
+    document with an `accounts.google.com` issuer), and "no match" was read as
+    "not applied". The patch header says control-plane nodes only, so it belonged
+    in the join all along. Fixed the same day (next entry; BOOTSTRAPPING.md now
+    includes the patch). Lesson, again: absence in a grep of a guessed string is
+    not evidence; check for the thing itself.
+  - **Open:** both CM5s register `lab.taku.ie/nvme: 128gb` with no NVMe fitted,
+    which a selector on that label would trust.
+
+* **`lab-ctrl-3` is the second control plane**, running from its eMMC
+  (`mmcblk0`, no NVMe fitted), at `192.168.6.203`: `Ready`, with its
+  `kube-apiserver`, `kube-controller-manager`, `kube-scheduler` and Cilium pods
+  running and an etcd member named `lab-ctrl-3`. It took two attempts, and the
+  first one is the useful part:
+  - **Real bug: it joined as `talos-7u3-jpy`.** The vault's `controlplane.yaml`
+    has `HostnameConfig` `auto: stable`, while `lab-node-1` sets
+    `auto: 'off'` with its name explicitly. Applying the base without a hostname
+    patch gave the node a generated name, and etcd names its member from the
+    hostname, so the member and the Kubernetes node were both `talos-7u3-jpy`.
+    Nothing in the repo set a name, and the first check of `lab-node-1`'s config
+    grepped for `vip` and `cni` but not for its hostname, which is how the draft
+    missed it. Fixed by putting `hostname:` in each node's patch
+    (`cfg/talos/nodes/lab-ctrl-2.yaml`, `lab-ctrl-3.yaml`), not by renaming
+    afterwards, which would leave the etcd member with the old name.
+  - **How it was undone:** `talosctl reset --graceful --reboot
+    --system-labels-to-wipe STATE --system-labels-to-wipe EPHEMERAL`. The label
+    flags matter: the default `--wipe-mode all` wipes the whole eMMC, including
+    the Talos image, which would have needed a reflash. The graceful reset made
+    the node leave etcd (back to one member), then `kubectl delete node
+    talos-7u3-jpy` removed the stale Node object. `EFI`, `BIOS`, `BOOT` and
+    `META` survived, so the same image booted to maintenance mode and the
+    corrected config went on cleanly.
+  - **Three other things the real vault base differed on**, all of which a
+    generated test base had hidden: its install section is
+    `UnattendedInstallConfig`, so `patch-cm5-controlplane-unattended.yaml`
+    applies; it lacks `lab-node-1`'s cluster patches (Cilium, kubelet TLS
+    bootstrap, Talos API access); and `patch-controlplane-scheduling.yaml` fails
+    on it (see the entries below). The lesson is the one from the MAC bug:
+    validate against the real inputs, not a regenerated stand-in.
+  - **While it was the second member**, etcd had two voting members and needed
+    both for quorum, so neither node could be rebooted. That ended when
+    `lab-ctrl-2` joined (above). `lab-ctrl-3` still carries
+    `lab.taku.ie/nvme: 128gb` with no NVMe fitted.
+  - **Checked after the join:** `talosctl get systemdisk` reports `mmcblk0`, as
+    intended for phase 1. `etcd status` on the new member shows a 53 MB database
+    (23 MB in use), not a learner, with its raft applied index (29020670) equal
+    to the index and `lab-node-1` as leader, so it is fully caught up. That is a
+    snapshot taken within minutes of joining; etcd latency on the eMMC is still
+    unmeasured, and is the number to watch for the stopgap.
+
+* **`lab-ctrl-2` stopped at a bare `grub>` prompt after being reflashed, because
+  the image's GRUB only looks for its config on `hd0`.** Root cause, from the
+  v1.14.7 image itself rather than guessed:
+  - `EFI/BOOT/BOOTAA64.EFI` in the `metal-arm64.raw` image is built with the
+    prefix `(hd0,gpt3)/grub` (`grubPrefix` in Talos'
+    `bootloader/grub/install.go`, used by `generateGrubImage` in image mode), so
+    GRUB reads `grub.cfg` from the third partition of whichever disk the
+    firmware numbers first. The image's `BOOT` partition is intact (XFS, label
+    `BOOT`, `grub/grub.cfg` with the `A - Talos v1.14.7` entry), and the GRUB
+    binary has XFS support, so the image is not at fault.
+  - It worked while the NVMe was invisible, because the eMMC was then the only
+    disk and so `hd0`. v1.14.7 adds `dtparam=pciex1`
+    ([talos-builder#9](https://github.com/conallob/talos-builder/pull/9)), which
+    makes the NVMe visible to U-Boot too, and with an NVMe fitted it is numbered
+    before the eMMC. GRUB then looks at the NVMe's `gpt3` and drops to the shell.
+  - Reproduced, not just argued: an x86_64-efi GRUB built with the same prefix
+    under OVMF/QEMU stops at `grub>` with a blank first disk and the image on the
+    second.
+  - **Two wrong theories, kept so nobody repeats them.** First, that the NVMe's
+    old Talos partition layout was confusing GRUB. Zeroing 400MiB of it, then
+    erasing it with `diskutil` (which writes a fresh GPT), then zeroing both
+    ends, changed nothing. Partial zeroing does leave the backup GPT and the old
+    META behind, which is worth knowing, but it was not the cause. Second, that
+    GRUB's `$cmdpath` could name the disk it was loaded from: it is empty in
+    GRUB 2.12 under OVMF.
+  - **Fix: [talos-builder#11](https://github.com/conallob/talos-builder/pull/11)**
+    (merged) patches Talos so the EFI image embeds an early config that finds the
+    BOOT filesystem by UUID (`search --fs-uuid`), keeping the old prefix as the
+    fallback. Under OVMF it boots `grub.cfg` from the right disk with a blank
+    first disk and with a first disk that has its own `BOOT` partition. **Not yet
+    validated on a CM5**: `lab-ctrl-2` was not flashed with a build that
+    contains it. The talos-builder release has to be rebuilt first.
+  - **What `lab-ctrl-2` was actually flashed with.** The talos-builder image went
+    onto both the eMMC and the NVMe. With the image on both disks, `(hd0,gpt3)`
+    is valid whichever disk is `hd0`, so the old prefix boots; it says nothing
+    about the new patch. It does show `dtparam=pciex1` working: `talosctl get
+    disks --insecure` on `192.168.6.202` lists `nvme0n1` (128GB, `SK900-128GB`)
+    beside `mmcblk0`. Identical images on two disks mean duplicate `EFI`, `BOOT`
+    and `META` labels and UUIDs, so which disk Talos treats as the system disk
+    still has to be checked (`talosctl get systemdisk --insecure`).
+  - `lab-ctrl-3` is in maintenance mode at `192.168.6.203` with **no NVMe
+    attached**, so its disk list shows only the eMMC. That is a baseline; the
+    earlier `PCIe timeout` at the bootloader is untested until the NVMe is refitted.
+* **Decision: the CM5 control planes run on the eMMC first, NVMe later.** Long
+  term `/dev/nvme0n1` is each control plane's system disk and etcd store, but the
+  NVMe path is not ready (the image's GRUB `hd0` assumption until a
+  talos-builder#11 build is flashed; `lab-ctrl-3`'s NVMe not yet seen by its
+  bootloader). So `lab-ctrl-2` and `lab-ctrl-3` join as etcd members with the
+  eMMC as system disk. Tradeoff: etcd's fsync load on eMMC wears it, so this is a
+  stopgap to be replaced by a one-node-at-a-time rebuild onto the NVMe
+  (BOOTSTRAPPING.md, phase 2, untested). Constraints it creates: `lab-ctrl-3`
+  stays without its NVMe until the #11 image is flashed, and `lab-ctrl-2`'s
+  duplicated eMMC and NVMe images must be cleaned up before it joins.
+  `lab-ctrl-2`'s system disk was confirmed as `mmcblk0` with
+  `talosctl get systemdisk --insecure`, but with identical images on both disks
+  that says nothing about where GRUB booted from.
+* **The cluster has no control-plane VIP in use.** Reading the vault's
+  `controlplane.yaml` and `lab-node-1`'s live config for the join, both have
+  `cluster.controlPlane.endpoint` `https://192.168.6.101:6443`, i.e. `lab-node-1`
+  itself, not the `192.168.6.250` that `CLAUDE.md` and
+  `cfg/talos/20260919/patch-network-end0.yaml` describe. A VIP patch for the new
+  control planes would have made `lab-ctrl-3` the only VIP holder for an address
+  nothing uses, so it was dropped (`patch-controlplane-vip.yaml` removed); the
+  join uses `-e 192.168.6.101`. Moving the endpoint to a VIP is a separate
+  change. The vault base also lacks the cluster patches `lab-node-1` carries
+  (Cilium, kubelet TLS bootstrap, Talos API access); the join adds them.
+  `patch-controlplane-scheduling.yaml` is not needed for the join and fails on the
+  vault base (`patch delete: ... lookup failed`): that base's `KubeNodeConfig`
+  already has no taints and no `exclude-from-external-load-balancers` label,
+  matching `lab-node-1`'s live document. It only ever validated against a freshly
+  generated base, which does carry that label, so the first draft of the join
+  command validated here and failed on the real base.
+* **The v1.14.7 CM5 image exists now, so `tuppr` can in principle upgrade CM5
+  nodes.** The first v1.14.7 build failed at the installer step: Talos' `tools`
+  module needs `dis-vulncheck`, which reaches
+  `github.com/ONSdigital/dp-mocking v0.11.0`, and that module's `.info` is a 404
+  from the Go proxy, so `go mod download` fails on a cold cache. Patched in
+  [talos-builder#10](https://github.com/conallob/talos-builder/pull/10) by
+  bumping `dis-vulncheck` in `tools/go.mod`; drop the patch once the Talos
+  release no longer has `ONSdigital` there. The rebuilt release carries
+  `metal-arm64.raw.xz` (its `CONFIG.TXT` ends with `dtparam=pciex1`),
+  `kernel-arm64`, `initramfs-metal-arm64.xz` and `boot.ipxe`, and
+  `ghcr.io/conallob/installer:v1.14.7` exists. Not yet tried through `tuppr`.
+  - `boot.ipxe` carries `sysctl.kernel.kexec_load_disabled=1`, so reboot-style
+    upgrades must not rely on kexec (use `-m powercycle`).
+* **Getting a flashed CM5 onto a newer image, and `talosctl` limits.** In
+  `talosctl` 1.14.7, `--insecure` is accepted by `apply-config`, `get`, `dmesg`,
+  `logs`, `memory`, `meta`, `service`, `support`, `version` and `wipe`, not by
+  `upgrade`, `reboot` or `reset`. So a node in maintenance mode cannot be
+  upgraded from `talosctl`; it has to be reflashed or joined to the cluster
+  first. `talosctl upgrade` writes to the current system disk, not to
+  `machine.install.disk`.
+* **A CM5 cannot netboot through Tinkerbell's iPXE directly.** The Pi EEPROM's
+  network stage fetches a Pi firmware tree over TFTP and cannot run an EFI or
+  iPXE payload, which matches `NETBOOT init failed` in the 2026-11-27 captures.
+  Tinkerbell only becomes useful if U-Boot, loaded from that tree, does its own
+  DHCP and network boot, which has not been shown to work here (`lab-ctrl-2`'s
+  earlier reset after U-Boot suggests it may not). An alternative is serving the
+  Pi firmware tree and the Talos kernel over the console server's TFTP. Neither
+  has been tried.
+
+## 2026-11-28
+
+* **Self-hosted runners for the other private repos
+  ([homelab-apps#100](https://github.com/conallob/homelab-apps/pull/100)).** A
+  personal account cannot own org-level runners, so each repo needs its own scale
+  set, as its own app: `arc-runners-private-scripts` (`maxRunners` 3),
+  `arc-runners-tailscale-configs` (2), `arc-runners-ha-meadow-close` (1),
+  `arc-runners-professional-artifacts` (1) and `arc-runners-homebrew-private-tap`
+  (1). They are copies of `apps/arc-runners` with the same 1Password credentials
+  and the same `runnerScaleSetName: homelab-arm64`, so `runs-on` is identical in
+  every repo. Only private repos, deliberately: the runners are privileged
+  Docker-in-Docker pods on the lab LAN, and a fork PR to a public repo could run
+  arbitrary code on them (public repos also do not draw on the Actions budget).
+  `aws-terraform-playground` was left on GitHub-hosted runners: it builds amd64
+  under QEMU, which needs `binfmt_misc` on an arm64 Talos node, and its
+  `setup-graphviz` runs `apt-get install` on an image with no package lists. The
+  workflow switches are open, not merged:
+  [private_scripts#35](https://github.com/conallob/private_scripts/pull/35),
+  [Tailscale-Configs#11](https://github.com/conallob/Tailscale-Configs/pull/11),
+  [Home-Assistant-Meadow-Close#4](https://github.com/conallob/Home-Assistant-Meadow-Close/pull/4)
+  and [professional-artifacts#20](https://github.com/conallob/professional-artifacts/pull/20),
+  each switching `runs-on` to `${{ vars.CI_RUNNER || 'homelab-arm64' }}`. The
+  GitHub App has to be installed on each repo before its scale set can register.
+  Not verified: that five scale sets sharing one name across five namespaces do
+  not collide (this relies on ARC naming each listener from the set's name plus a
+  hash of its namespace), and that `tailscale/gitops-acl-action` has an arm64
+  build. `cloudprober/cloudprober:latest` does: the Home-Assistant-Meadow-Close
+  check passed on the runner in 44 seconds, which also confirmed that a
+  `docker run -v` bind mount from the workspace works through the dind sidecar.
+
+* `lab-ctrl-3` was flashed over `rpiboot` with the `talos-builder` v1.14.6 CM5
+  image and now boots into Talos maintenance mode at `192.168.6.203` (server
+  `1.14.6`, `talosctl` client `1.14.7`). It is the first CM5 running Talos from
+  this work.
+  - **The NVMe is invisible to Talos, and that is a hardware-level fault, not an
+    image problem.** `talosctl get disks --insecure` lists only the 62GB eMMC
+    `mmcblk0` (plus the boot partitions and loop devices), yet a 128GB NVMe is
+    installed. The Pi bootloader fails to find it before any OS runs: the NVMe
+    stage prints `PCIe timeout: 0x0001e08f` and `Failed to open device: 'nvme'`
+    (found by extracting frames from the 2026-11-27 JetKVM capture at 10 frames
+    a second; the stage is on screen for under a second). `lab-ctrl-2`'s
+    bootloader enumerates its drive fine (`NVME on 0`, `SK900-128GB`). So the
+    PCIe link on this module-and-drive combination does not come up: suspects are
+    seating of the module or the drive, the drive's power, or the slot. Not yet
+    isolated; swapping the two boards' drives would separate drive from slot.
+    `lab.taku.ie/nvme: 128gb` in `cfg/talos/nodes/lab-ctrl-3.yaml` describes the
+    installed hardware and stays; it will not show up as a disk until this is
+    fixed.
+  - **Install disk.** Only the eMMC (`/dev/mmcblk0`) was visible that day, but
+    the design (the comment in `cfg/talos/20260919/control-plane-bootstrap.yaml`)
+    is the NVMe as a control plane's install disk and etcd store. An earlier
+    version of this bullet said the flow was "flash the eMMC, boot maintenance
+    mode, apply config, install to the NVMe". **That is wrong for a flashed
+    disk** (corrected 2026-11-30): the raw image already has a META partition, so
+    Talos counts the node as installed and skips the install step;
+    `machine.install.disk` and `.image` are not used on first boot, and `STATE`
+    and `EPHEMERAL` (so etcd) are created on the disk it booted from. The
+    install-to-NVMe flow only applies to a netboot, where nothing carries META.
+    See the 2026-11-30 entry for the options.
+    `cfg/talos/patch-cm5-controlplane.yaml` is the draft install patch (NVMe,
+    CM5 installer image).
+  - **`tuppr` could not upgrade a CM5 to v1.14.7 that day (since resolved, see
+    2026-11-30).** It reads each node's own
+    `machine.install.image` and only swaps the tag. For CM5 that is a
+    `talos-builder` installer, and neither `ghcr.io/conallob/installer` nor
+    `ghcr.io/talos-rpi5/installer` has a `v1.14.7` tag (both have `v1.14.6`); the
+    `conallob/talos-builder` v1.14.7 release exists with no assets. An upgrade
+    would fail at the image pull. Also, `apps/tinkerbell`'s
+    `intended-installer-image` annotation names the `talos-rpi5` namespace while
+    the image that was flashed came from the `conallob` release, so they disagree
+    about which installer is canonical.
+
+## 2026-11-27
+
+* **Real bug:** the three CM5 MACs were rotated by one, both in
+  `docs/HARDWARE.md` and in the `Hardware` objects in
+  [conallob/homelab-apps#95](https://github.com/conallob/homelab-apps/pull/95):
+  `9c:76` was recorded as `lab-ctrl-1`, `a1:c7` as `lab-ctrl-2` and `a3:0a` as
+  `lab-ctrl-3`. The true mapping is `9c:76` = `lab-ctrl-2`, `a1:c7` =
+  `lab-ctrl-3`, and `a3:0a` = `lab-ctrl-1`. How it showed up, and how it was
+  traced rather than guessed:
+  - `smee` answered `9c:76` with `netboot-not-allowed` (it matched
+    `lab-ctrl-1`'s `allowPXE: false` object), and `lab-ctrl-3` looked completely
+    silent on the wire, because we were watching `a3:0a`, a MAC that is not
+    connected at all.
+  - A `tcpdump` on the Unifi gateway's `br5` showed the router offering
+    `192.168.6.203` to `a1:c7` while the `Hardware` object said `.202`, which was
+    the first sign the MACs and IPs disagreed.
+  - Settled by JetKVM captures of each board's own bootloader screen, which
+    prints the board's MAC and the DHCP offers it received: the board on
+    `jetkvm-homelab-ctrl-2` is `9c:76` (leased `.202`) and the one on
+    `jetkvm-homelab-ctrl-3` is `a1:c7` (leased `.203`).
+  - `a3:0a` as `lab-ctrl-1` is **inferred by elimination** (the one CM5 MAC never
+    seen on the wire, consistent with that board not being connected). Re-check it
+    from the board's screen when it is.
+  - Lesson: read a board's MAC from its own screen, not from a label or a lease.
+  The corrected MACs do not fix the boot loops by themselves (next bullet).
+* What the same captures showed about the two boot loops, **not yet fixed**:
+  - Both boards fail in the Pi EEPROM bootloader's own network stage, before any
+    iPXE or Talos code runs: they receive the router's offer and `smee`'s proxy
+    offer (`SI_ADDR 192.168.7.67`), then print `NETBOOT init failed`. `smee` has
+    logged no TFTP or iPXE request from any node. The EEPROM stage fetches a Pi
+    firmware tree, not an EFI binary, so the `snp-arm64.efi` the arch-0 override
+    in [#83](https://github.com/conallob/homelab-apps/pull/83) forces is probably
+    the wrong payload for this stage. Not proven: the screen does not say why.
+  - `lab-ctrl-3` is a **blank board**: its eMMC partition table is all zeros, so
+    it cycles network, NVMe, every eMMC partition, restart. Its restart counter
+    read 13771, then 13772 within one clip. Netboot or a direct flash is the
+    only way to provision it. **It has a 128GB NVMe installed that its
+    bootloader cannot see**: the NVMe stage prints `PCIe timeout: 0x0001e08f`
+    and `Failed to open device: 'nvme'` twice, then moves on. That stage scrolls
+    off the screen in under a second, so an earlier version of this entry
+    wrongly said there was no NVMe attempt; it showed up only in a 10 frames a
+    second extraction. Compare `lab-ctrl-2`, whose bootloader prints
+    `NVME on 0` and the drive's model. The failure is at the PCIe link, below
+    the OS, so it is not a Talos image problem (see the 2026-11-28 entry).
+  - `lab-ctrl-2` is **not blank**: after about 35s of failed netboot it falls
+    through to an `SK900-128GB` NVMe with an EFI partition (`config.txt`,
+    `bcm2712-rpi-cm5-cm5io.dtb`), shows the U-Boot splash, then the screen goes
+    black and the board resets. That looks like the unresolved CM5 U-Boot to
+    kernel silent reset in
+    [decisions/001-cm5-shelved-image-factory.md](decisions/001-cm5-shelved-image-factory.md).
+    The loop is that reset; the netboot attempt only adds about 35s to each cycle.
+  - Two discrepancies noticed but **not changed here**: the boards' actual
+    `BOOT_ORDER` is `0xf162` (network, NVMe, eMMC, restart), not the `0xf12` in
+    `CLAUDE.md` or the `0xf21` in `docs/BOOTSTRAPPING.md`; and the two boards run
+    different EEPROM builds (`lab-ctrl-2` 2026/02/06, `lab-ctrl-3` 2026/05/26).
+* `mcp-jetkvm`, the tool used for those captures, was broken against current
+  JetKVM firmware: 0.5.9 removed `POST /webrtc/session`
+  ([jetkvm/kvm#1569](https://github.com/jetkvm/kvm/pull/1569)) in favour of a
+  signaling WebSocket, so every WebRTC tool (screenshots, video, virtual media)
+  failed, while its unit tests kept passing against a mock of the removed
+  endpoint. Root cause found by diffing the tool against the firmware source.
+  Fixed in
+  [conallob/mcp-jetkvm#33](https://github.com/conallob/mcp-jetkvm/pull/33),
+  which also adds a test that checks the endpoints, message types and RPC
+  methods against the firmware source, run weekly in CI so the next change fails
+  a test instead of a device. Separately, the 1Password entries for
+  `jetkvm-homelab-ctrl-2` and `-3` had their passwords swapped, which is why
+  `mcp-jetkvm`'s login got HTTP 401 on both.
+
+
+* **CI outage in homelab-apps, and a move to the in-cluster ARC runners.** Every
+  check on [#95](https://github.com/conallob/homelab-apps/pull/95) (`yamllint`,
+  `ifttt-lint`, `validate`) failed within about three seconds, with no runner
+  assigned and no logs, and a re-run failed the same way. Root cause: the
+  repo's GitHub-hosted Actions budget had run out (confirmed by the repo owner;
+  the run page's own annotation, the only place GitHub states the reason, was not
+  readable from the tooling used). Evidence it was not the diff: the same
+  workflows ran 12s to over a minute and passed on earlier commits that day, the
+  `validate` job's checks (`helm lint`, `helm template`) pass locally on the
+  exact change, and `yamllint` ignores `apps/*/templates/`, the only directory
+  touched. Lesson: a runner-less, log-less failure within seconds across every
+  workflow is a billing or quota problem, not a check result.
+  Fix: [#96](https://github.com/conallob/homelab-apps/pull/96) points the four
+  workflows at the `homelab-arm64` runner scale set that `apps/arc-runners`
+  already defined, via `runs-on: ${{ vars.CI_RUNNER || 'homelab-arm64' }}` so the
+  repo variable `CI_RUNNER=ubuntu-latest` falls back to GitHub-hosted runners.
+  Two things the move needed, both read from sources rather than guessed: the
+  runner image (`ghcr.io/actions/actions-runner`) is minimal, with no compiler or
+  shellcheck, so `ifttt-lint` and `cloudprober-config` install them per job; and
+  in the chart's Docker-in-Docker mode only the `_work` volume is shared with the
+  Docker sidecar, so `cloudprober-config`'s `docker run -v` from a `/tmp`
+  directory would have mounted an empty one, and it now uses `$RUNNER_TEMP`.
+  **Still open:** as of the merge no job had been picked up by those runners
+  (the earliest sat queued for over four hours), so CI now queues instead of
+  failing. Ruled out: the ARC secrets work, the runner and controller images have
+  arm64 builds, the pinned runner is the newest stable release, the jobs request
+  the right label, and no Kyverno or network policy blocks the pods. The stopping
+  point is somewhere in the cluster (listener, runner creation or the runner pods)
+  and has not been identified. Until it is, `CI_RUNNER=ubuntu-latest` does not
+  help either while the GitHub-hosted budget is exhausted.
+  **Resolved later the same day:** see the next two entries.
+
+* **Root cause of the ARC runners never picking up a job: the GitHub App private
+  key was one line.** Symptom: every workflow stayed queued, and the controller
+  log repeated `failed to parse RSA private key from PEM: invalid key: Key must be
+  a PEM encoded PKCS1 or PKCS8 key` every 30s, so the scale set was never created
+  and no listener or runner pod ever existed. Root cause: the `arc/github-app`
+  item's `private-key` was stored in a single-line 1Password field, which turned
+  the PEM's newlines into spaces (`-----BEGIN RSA PRIVATE KEY----- MIIE...
+  -----END RSA PRIVATE KEY-----`), and Go's PEM decoder needs a newline after the
+  header. Found by checking the Secret's shape (`base64 -d | wc -l` printed `0`
+  and the first line was `-----BEGIN RSA PRIVATE KEY----- MIIEpAIB`), not by
+  guessing at the App's permissions. The App was also missing `Actions:
+  Read-only`, a separate gap found on the way and added; it was not what blocked
+  this.
+  Fix took two attempts. [conallob/homelab-apps#97](https://github.com/conallob/homelab-apps/pull/97)
+  added a `target.template` to the ExternalSecret that restores the newlines
+  around the header and footer, and it was wrong: it piped the key into Sprig's
+  `regexReplaceAll`, whose signature is `(regex, string, replacement)`, so the key
+  landed in the replacement slot and the Secret became the literal text
+  `\n-----END ${1}-----` (visible as `wc -l` printing `1` and the same PEM
+  error). It had been checked with Go's `regexp` and a `helm template` render,
+  and neither evaluates the template the way External Secrets does.
+  [#98](https://github.com/conallob/homelab-apps/pull/98) nests the calls instead
+  of piping, and was checked by rendering the chart with Helm and evaluating the
+  result with Sprig, the engine External Secrets uses, against flattened and
+  intact PKCS1 and PKCS8 keys. After it synced the key had two newlines (the body
+  keeps its spaces, which Go's decoder ignores), the scale set was created, and
+  the first job ran a few minutes later. Two lessons: test an External Secrets
+  template with Sprig, not Go's `regexp`; and Helm evaluates `{{ }}` even inside
+  YAML comments, so a chart-template ExternalSecret needs its expressions in Helm
+  raw strings and no braces in its comments.
+
+* **ARC: `maxRunners` 3 to 6, and the runner images pre-pulled
+  ([homelab-apps#99](https://github.com/conallob/homelab-apps/pull/99)).**
+  `minRunners` stays `0`, so there is no idle runner and a job's first pod would
+  pull both the runner and the dind image on a Raspberry Pi. A DaemonSet in
+  `apps/arc-runners` runs each image as a sleeping container on every arm64 node,
+  instead of pulling it once in an init container, so the images stay in use and
+  kubelet image garbage collection does not evict them under disk pressure. It
+  reads the runner image and node selector from the scale set's own values, so a
+  runner-image bump rolls the new image out to the nodes first. The dind image
+  (`prePull.dindImage: docker:dind`) is what chart 0.15.1 is expected to inject, but it
+  could not be confirmed, because ghcr is unreachable from the authoring environment;
+  a mismatch only wastes a pull. An HPA or VPA on the runners was considered and
+  rejected: the scale set's listener already scales on queued jobs, and an HPA
+  would fight it and could kill a running job on scale-down. Observed, not acted
+  on: the first three runners all landed on `lab-node-4`; a
+  `topologySpreadConstraints` on the runner template would spread them.
+* **mcp-jetkvm as an in-cluster MCP server.** The three JetKVMs
+  (`jetkvm-homelab-ctrl-1`..`3`) are now reachable by MCP clients at
+  https://mcp-jetkvm.lab.taku.ie/mcp: screenshots, video, virtual media and
+  USB configuration without being on the same machine as the KVM. Three
+  pieces:
+  - [conallob/mcp-jetkvm#35](https://github.com/conallob/mcp-jetkvm/pull/35)
+    publishes a multi-arch container image (alpine + ffmpeg) from its release
+    workflow; before that the project had no image at all, only binaries.
+  - [conallob/homelab-apps#90](https://github.com/conallob/homelab-apps/pull/90)
+    adds `apps/mcp-jetkvm` (Deployment in `--http --auth bearer` mode,
+    HTTPRoute on the `lab` Gateway, device passwords synced from 1Password).
+  - Decision, with a tradeoff: auth is mcp-jetkvm's own bearer token, **not**
+    the oauth2-proxy + Google sign-in used for cloudprober and Tinkerbell. That
+    pattern needs a browser, and MCP clients can't complete one. The cost is a
+    long-lived shared secret (generated once, stored in 1Password and synced
+    by ESO) instead of per-user identity. The request timeout is disabled on
+    the route because MCP responses stream and `record_video` runs up to 60s.
+* **Real bug:** the `mcp-jetkvm` ExternalSecrets sat in `SecretSyncedError`
+  ("could not get secret data from provider") through three wrong guesses at
+  the 1Password reference; the External Secrets controller log had the actual
+  reasons, one at a time:
+  - The item was first referenced by the ID from its share link
+    ([homelab-apps#90](https://github.com/conallob/homelab-apps/pull/90)); the
+    1Password provider only finds items by **title**, so
+    [#91](https://github.com/conallob/homelab-apps/pull/91) used the title.
+    Titles with spaces and dots (`jetkvm-homelab-ctrl-1 - MCP`) work fine.
+  - Then `expected one 1Password ItemField matching: 'credentials' ... got 0`:
+    the field is matched by **label**, and these API Credential items label it
+    `credential` (singular), which `apps/unifi-power-controller` already used;
+    fixed in [#93](https://github.com/conallob/homelab-apps/pull/93). The
+    generic status message hides this, so read the controller log
+    (`kubectl -n external-secrets logs deploy/external-secrets`), not just
+    `get externalsecret`.
+* **Real bug:** the MCP `initialize` result reported `serverInfo.version`
+  `0.1.0` for the v0.0.7 image, because `internal/jetkvm/server.go` hard-coded
+  it while `--version` used the release's ldflags value. Found by reading the
+  live `initialize` response; fixed in
+  [conallob/mcp-jetkvm#36](https://github.com/conallob/mcp-jetkvm/pull/36).
+* **CI cost:** homelab-apps' `helm-validate` ran one matrix job per chart
+  (~25) on every PR push, and Actions bills each job as at least a minute, so a
+  one-line change cost ~25 billed minutes for ~10 seconds of work; that was
+  most of the free quota in the account's first month.
+  [homelab-apps#92](https://github.com/conallob/homelab-apps/pull/92) validates
+  only the charts a change touches (all of them if `lib/` or the validation
+  itself changes) in a single job, and cancels superseded PR runs. The check
+  name is now `validate`, not `validate (apps/<name>)`.
+
+## 2026-11-24
+
+* **Real bug:** `lab-node-5`, `lab-ctrl-2`, and `lab-ctrl-3` were all
+  stuck in boot loops ("uboot cannot find a suitable boot target")
+  when first trying to bring them up via Tinkerbell PXE. Two separate,
+  unrelated root causes:
+  - `lab-ctrl-2`/`lab-ctrl-3` (CM5): Tinkerbell's own `smee` DHCP/PXE
+    handler has a hardcoded Raspberry Pi MAC-OUI allowlist
+    (`smee/internal/dhcp/dhcp.go`'s `isRaspberryPI()`) that doesn't
+    include the CM5's `88:a2:9e` prefix. CM5/Pi5 boards self-report
+    DHCP option 93 (client arch) as `0` (x86 BIOS); `smee` normally
+    corrects this via the same OUI check, forcing the real ARM64
+    binary. Since our OUI wasn't recognized, these boards got served
+    an x86 binary they can't execute. Fixed in
+    [homelab-apps#83](https://github.com/conallob/homelab-apps/pull/83)
+    by setting `deployment.envs.smee.ipxeOverrideArchMapping:
+    "0=snp-arm64.efi"` in `apps/tinkerbell` — keyed on the self-reported
+    arch value alone, so it doesn't need `smee`'s OUI list fixed
+    upstream to work here.
+  - `lab-node-5` (CM4): ports 5 and 6 swapped blades again (same kind
+    of swap as the 2026-09 port-3/port-5 one below) — confirmed live in
+    the Unifi controller, the board at port 5 self-reports hostname
+    `lab-node-6`. Tinkerbell's `Hardware` object for `lab-node-5` had
+    the stale MAC on file, so the live DHCP request never matched it
+    and got no netboot response at all. Fixed in
+    [homelab-apps#84](https://github.com/conallob/homelab-apps/pull/84)
+    and this repo's `docs/HARDWARE.md`.
+
+
 ## 2026-11-23
 
 * `lab-node-1`, `lab-ctrl-2`, and `lab-ctrl-3` each now have a

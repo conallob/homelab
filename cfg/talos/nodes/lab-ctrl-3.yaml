@@ -1,4 +1,4 @@
-# Hardware flavour labels for lab-ctrl-3 (see docs/HARDWARE.md)
+# Hardware flavour labels (see docs/HARDWARE.md) and the explicit hostname for lab-ctrl-3: the vault base has auto: stable, and etcd names its member from the hostname.
 apiVersion: v1alpha1
 kind: KubeNodeConfig
 labels:
@@ -8,3 +8,8 @@ labels:
   lab.taku.ie/nvme: 128gb
   lab.taku.ie/baseboard: cm4-io-base-b
   lab.taku.ie/baseboard-manufacturer: waveshare
+---
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: "off"
+hostname: lab-ctrl-3

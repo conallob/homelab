@@ -8,3 +8,8 @@ labels:
   lab.taku.ie/nvme: 1tb
   lab.taku.ie/baseboard: computeblade-basic
   lab.taku.ie/baseboard-manufacturer: uptime-labs
+  # Longhorn's own required marker label (apps/longhorn's
+  # createDefaultDiskLabeledNodes setting in homelab-apps) -- tied to this
+  # node's lab.taku.ie/nvme: 1tb above, not listed by hostname. See
+  # cfg/talos/patch-longhorn-nvme.yaml for the matching disk provisioning.
+  node.longhorn.io/create-default-disk: "true"

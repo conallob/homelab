@@ -105,6 +105,84 @@ talosctl config endpoint <control_plane_IP_1> <control_plane_IP_2> <control_plan
 talosctl kubeconfig --nodes <control-plane-IP>
 ```
 
+## Join the CM5 control planes (lab-ctrl-2, lab-ctrl-3)
+
+These join the existing cluster (today `lab-node-1` is the only control plane) as extra etcd members. They need the cluster
+secrets, so use the vault's `controlplane.yaml`, not a freshly generated one. Run from the repo root with
+`TALOSCONFIG=cfg/talos/talosconfig`.
+
+**Target:** `/dev/nvme0n1` is the system disk and etcd store. **For now:** the eMMC (`/dev/mmcblk0`) is the system disk, so
+etcd runs on it. That is a deliberate stopgap: eMMC wears under etcd's fsync load, so treat it as temporary and watch
+`etcd` latency. Moving to the NVMe later means rebuilding the node (phase 2).
+
+**Why the order matters.** The v1.14.7 image's GRUB looks for its config on `hd0` only. With a blank or different NVMe
+fitted, the NVMe can be `hd0` and the node stops at `grub>` (see [CHANGELOG](CHANGELOG.md) 2026-11-30). A build containing
+[talos-builder#11](https://github.com/conallob/talos-builder/pull/11) fixes that. Until one is flashed:
+* `lab-ctrl-3` stays with **no NVMe fitted**.
+* `lab-ctrl-2` has the image on both its eMMC and its NVMe, so labels and UUIDs are duplicated and Talos could pick either
+  as its system disk. Reflash its eMMC from a #11 build and wipe the NVMe before joining it.
+
+### Phase 1: join on the eMMC
+
+1. **Fetch the config** and check it against what is running, so the patches below are not applied twice:
+```
+bin/op-vault get talos/20260920/controlplane.yaml cfg/talos/controlplane.yaml
+talosctl -n <lab-node-1-ip> get machineconfig -o yaml | less
+grep -n -A4 -E 'UnattendedInstallConfig|^  install:' cfg/talos/controlplane.yaml
+```
+   A base with `UnattendedInstallConfig` rejects `machine.install`: use `cfg/talos/patch-cm5-controlplane-unattended.yaml`
+   in place of `patch-cm5-controlplane.yaml`.
+2. **Check the node booted from the eMMC and has one Talos image on it:**
+```
+talosctl get systemdisk --insecure -n <node-ip>
+talosctl get disks --insecure -n <node-ip>
+```
+3. **Build and validate the node's config.** The vault's `controlplane.yaml` is a bare generated base, so it lacks the cluster
+   patches that `lab-node-1` carries (Cilium, kubelet TLS bootstrap, Talos API access, apiserver OIDC): add them. Use
+   `patch-cm5-controlplane.yaml` instead of the `-unattended` one for a base with `machine.install`:
+```
+talosctl machineconfig patch cfg/talos/controlplane.yaml \
+  --patch @cfg/talos/patch-cm5-controlplane-unattended.yaml \
+  --patch @cfg/talos/cilium-patch.yaml \
+  --patch @cfg/talos/patch-kubelet-server-tls-bootstrap.yaml \
+  --patch @cfg/talos/patch-talos-api-access.yaml \
+  --patch @cfg/talos/patch-apiserver-oidc.yaml \
+  --patch @cfg/talos/nodes/lab-ctrl-3.yaml \
+  -o /tmp/lab-ctrl-3.yaml
+talosctl validate --config /tmp/lab-ctrl-3.yaml --mode metal
+```
+   There is no scheduling patch either: the vault base's `KubeNodeConfig` has only the control-plane label and no taints, as on
+   `lab-node-1`, so it is already schedulable, and `patch-controlplane-scheduling.yaml` fails on it (it deletes a label that
+   isn't there). Use that patch only on a freshly generated base.
+   There is no VIP patch: the cluster endpoint is `https://192.168.6.101:6443` (`lab-node-1`), not `192.168.6.250`.
+   `patch-apiserver-oidc.yaml` goes in as well: it is what lets the API server accept Headlamp's Google sign-ins, and
+   `lab-node-1` has it. An earlier version of this doc said it was not applied there; that came from grepping the live config
+   for `oidc`, which never matches (the config is a `KubeAuthenticationConfig` document with a Google `jwt` issuer). A control
+   plane without it answers Headlamp with 401 whenever a request reaches that node's apiserver.
+4. **Apply to one node, and wait for it to be a healthy etcd member before the next** (joining two at once can lose quorum):
+```
+talosctl apply-config --insecure -n 192.168.6.203 -f /tmp/lab-ctrl-3.yaml
+talosctl -e 192.168.6.101 -n 192.168.6.203 etcd members
+kubectl get nodes
+```
+   If a node joins with a generated name (`talos-xxxxx`) instead of `lab-ctrl-N`, the vault base's `auto: stable` hostname was
+   not overridden, and the etcd member has the wrong name. Undo it with a graceful reset that keeps the image, remove the
+   stale Node, and apply the corrected config:
+```
+talosctl -e 192.168.6.101 -n <node-ip> reset --graceful --reboot --system-labels-to-wipe STATE --system-labels-to-wipe EPHEMERAL
+kubectl delete node <generated-name>
+```
+   Do not omit `--system-labels-to-wipe`: the default wipes the whole disk, image included.
+   Do `lab-ctrl-3` first (`192.168.6.203`); `lab-ctrl-2` (`192.168.6.202`, `nodes/lab-ctrl-2.yaml`) once its eMMC is
+   reflashed and its NVMe wiped.
+
+### Phase 2: move a node to the NVMe (planned, not yet done)
+
+One node at a time, with the other two etcd members healthy: remove it from etcd and the cluster
+(`talosctl reset --graceful`, or `talosctl etcd leave` then `kubectl delete node`), flash the NVMe with a #11 build over
+`rpiboot`, zero the eMMC, fit the NVMe if it is not already, boot, apply the same config with `install.disk` set to
+`/dev/nvme0n1`, and check `talosctl get systemdisk` reports `nvme0n1` before the next node. Untested here.
+
 ## Install CNI
 
 Install Cilium via Helm per https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium, without `kube-proxy` and with `gateway-api`.

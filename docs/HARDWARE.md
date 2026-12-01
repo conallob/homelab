@@ -10,7 +10,8 @@ tags:
 | **Node Type** | **Overlay** | **Schematic ID** | **Notes** |
 |---------------|-------------|------------------|-----------|
 | Raspberry Pi 5 | `rpi_5` | `74e4edb7eb35db8cc5815ca6e2183eded5fd855e904d973e6de64f503e1c02df` | `console=ttyAMA0,115200` |
-| CM4 | `rpi_generic` | `6b700850e84fbbaa67e3558d1d8599f336f36eb063b3a3763c97f7bc7b07a760` | `console=ttyAMA0,115200` + `console=tty1` — supersedes `9c17e269...` below, which hangs silently after GRUB (see [CHANGELOG](CHANGELOG.md) 2026-09-19) |
+| CM4 | `rpi_generic` | `4d3af2e8595753f0e4df3ee2c49a61f47188781fb21df7d02da09d79631f11f1` | `console=ttyAMA0,115200` + `console=tty1`, plus the `iscsi-tools` and `util-linux-tools` system extensions Longhorn needs — supersedes `6b700850e8...` below, whose `longhorn-manager` pods crashloop with `iscsiadm: No such file or directory` (see [CHANGELOG](CHANGELOG.md) 2026-12-01) |
+| ~~CM4 (superseded)~~ | `rpi_generic` | ~~`6b700850e84fbbaa67e3558d1d8599f336f36eb063b3a3763c97f7bc7b07a760`~~ | `console=ttyAMA0,115200` + `console=tty1`, no system extensions — supersedes `9c17e269...` below, which hangs silently after GRUB (see [CHANGELOG](CHANGELOG.md) 2026-09-19) |
 | ~~CM4 (superseded)~~ | `rpi_generic` | ~~`9c17e26911d4ad2c1899ed4dc9f1e99753ce47cbd1d154898c8e3aae3b347e4f`~~ | `console=ttyS0,115200` — **do not use**, hangs after "Booting Talos" on ComputeBlade CM4s (wrong UART device) |
 
 ## Current Configuration
@@ -53,18 +54,20 @@ tags:
 | lab-node-2 | Port 2          | `d8:3a:dd:9f:51:5e`  | Compute Blade v1 MK4 - Basic | CM4008032         |
 | lab-node-3 | Port 3          | `d8:3a:dd:9f:51:bd`	| Compute Blade v1 MK4 - Basic | CM4008032         |
 | lab-node-4 | Port 4          | `d8:3a:dd:9f:50:fc`	| Compute Blade v1 MK4 - Basic | CM4008032         |
-| lab-node-5 | Port 5          | `d8:3a:dd:9f:54:0e`  | Compute Blade v1 MK4 - Basic | CM4008032         |
-| lab-node-6 | Port 6          | `d8:3a:dd:9f:50:45`  | Compute Blade v1 MK4 - Basic | CM4008032         |
+| lab-node-5 | Port 5          | `d8:3a:dd:9f:50:45`  | Compute Blade v1 MK4 - Basic | CM4008032         |
+| lab-node-6 | Port 6          | `d8:3a:dd:9f:54:0e`  | Compute Blade v1 MK4 - Basic | CM4008032         |
 
-The MAC belongs to the CM4 module, not the blade. During the 2026-09 mass reflash, the CM4s from port 3 and port 5 swapped blades: `51:bd` now runs as `lab-node-3` (192.168.6.103).
+The MAC belongs to the CM4 module, not the blade. During the 2026-09 mass reflash, the CM4s from port 3 and port 5 swapped blades: `51:bd` now runs as `lab-node-3` (192.168.6.103). Ports 5 and 6 swapped again since (confirmed live in the Unifi controller: the board at port 5 self-reports hostname `lab-node-6`): `50:45` now runs as `lab-node-5` (192.168.6.105), `54:0e` as `lab-node-6` (192.168.6.106).
 
 This is the "Shack Switch" (MAC `0c:ea:14:64:fb:8f`) — the **Switch Port** column above is also the PoE port each node's remote power control uses: `lab-node-<N>` → port `<N>`, via [conallob/unifi-power-controller](https://github.com/conallob/unifi-power-controller), deployed as `apps/unifi-power-controller` in [homelab-apps](https://github.com/conallob/homelab-apps) and registered as each node's Tinkerbell BMC (see [CHANGELOG](CHANGELOG.md) 2026-11-13). Keep this table and that project's `nodes:` config in sync if a port mapping ever changes.
-| lab-ctrl-1 |               | `88:a2:9e:51:9c:76`  |                              | CM5016064         |
-| lab-ctrl-2 | Shack Switch port 10 | `88:a2:9e:51:a1:c7`  |                              | CM5016064         |
-| lab-ctrl-3 | Workshop Switch port 18 | `88:a2:9e:51:a3:0a`  |                              | CM5016064         |
+| lab-ctrl-1 |               | `88:a2:9e:51:a3:0a`  |                              | CM5016064         |
+| lab-ctrl-2 | Shack Switch port 7 | `88:a2:9e:51:9c:76`  |                              | CM5016064         |
+| lab-ctrl-3 | Workshop Switch port 18 | `88:a2:9e:51:a1:c7`  |                              | CM5016064         |
 | ctrl-plane-temp |            |                      | Raspberry Pi 5 Model B 8GB   | RPi5 (temporary)  |
 
-`lab-ctrl-2` is on the same "Shack Switch" as the CM4 `lab-node-<N>`s above, port 10. `lab-ctrl-3` is on a different physical switch -- the "Workshop Switch" -- but both are on the same VLAN 5 lab network (192.168.6.0/23), so no IP/config changes follow from either; these are purely physical-inventory notes. Both now have PoE/remote-power control via [conallob/unifi-power-controller](https://github.com/conallob/unifi-power-controller) (Shack Switch port 10 for `lab-ctrl-2`, Workshop Switch port 18 for `lab-ctrl-3`); `lab-ctrl-1` doesn't yet, no switch port mapped for it until it's physically connected.
+`lab-ctrl-2` is on the same "Shack Switch" as the CM4 `lab-node-<N>`s above, port 7. `lab-ctrl-3` is on a different physical switch -- the "Workshop Switch" -- but both are on the same VLAN 5 lab network (192.168.6.0/23), so no IP/config changes follow from either; these are purely physical-inventory notes. Both now have PoE/remote-power control via [conallob/unifi-power-controller](https://github.com/conallob/unifi-power-controller) (Shack Switch port 7 for `lab-ctrl-2`, Workshop Switch port 18 for `lab-ctrl-3`); `lab-ctrl-1` doesn't yet, no switch port mapped for it until it's physically connected.
+
+The CM5 MACs above were corrected on 2026-11-27: they had been rotated by one (`9c:76` listed as `lab-ctrl-1`, `a1:c7` as `lab-ctrl-2`, `a3:0a` as `lab-ctrl-3`). A CM5's bootloader screen prints its own MAC, so the JetKVM captures settled it: the board on `jetkvm-homelab-ctrl-2` is `88:a2:9e:51:9c:76` (serial `345303e0`, leased `192.168.6.202`) and the one on `jetkvm-homelab-ctrl-3` is `88:a2:9e:51:a1:c7` (serial `8e2a50d3`, leased `192.168.6.203`). `88:a2:9e:51:a3:0a` is `lab-ctrl-1` **by elimination** -- it is the one CM5 MAC never seen on the wire, consistent with that board not being connected yet -- so confirm it from the board's own screen when it is. If a board is ever swapped, re-read its MAC from that screen rather than from a label or a DHCP lease. Keep this table, the Unifi reservations and `apps/tinkerbell`'s `Hardware` objects in [homelab-apps](https://github.com/conallob/homelab-apps) in sync.
 
 All nodes are named `lab-{{role}}-N`, where `{{role}}` is `ctrl` or `node` and N is the 1-indexed number -- `ctrl-plane-1/2/3` and `ctrl-1/2/3` were the pre-rename names for `lab-ctrl-1/2/3` (see [CHANGELOG](CHANGELOG.md)).
 
@@ -96,6 +99,8 @@ Values are measured from each node (`talosctl get disks`, `memorymodules`).
 | lab-ctrl-3 | `jetkvm-homelab-ctrl-3`    | ✅       | ✅      | ❌ not yet |
 
 The JetKVM device names don't follow the `lab-<role>-N` node-naming convention above — they were numbered independently of which node they ended up attached to, so `jetkvm-homelab-ctrl-1` is attached to `lab-node-1`, not a `lab-ctrl-*` node. JetKVM also supports UART passthrough, but that isn't wired up/working on any of these three yet — HDMI and USB only for now.
+
+All three are also exposed as one MCP server, [mcp-jetkvm](https://github.com/conallob/mcp-jetkvm), at https://mcp-jetkvm.lab.taku.ie/mcp (`apps/mcp-jetkvm` in [homelab-apps](https://github.com/conallob/homelab-apps)); its device IDs are `homelab-ctrl-1`..`3`. Keep that app's `devices:` in step with this table.
 
 ## Previous Deployment Details
 
