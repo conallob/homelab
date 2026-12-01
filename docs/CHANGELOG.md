@@ -41,6 +41,54 @@ tags:
   [homelab-apps](https://github.com/conallob/homelab-apps) is a separate PR
   there.
 
+* Installed [Skyhook Radar](https://github.com/skyhook-io/radar) as
+  `apps/radar` in [homelab-apps](https://github.com/conallob/homelab-apps)
+  ([homelab-apps#106](https://github.com/conallob/homelab-apps/pull/106),
+  [#107](https://github.com/conallob/homelab-apps/pull/107),
+  [#110](https://github.com/conallob/homelab-apps/pull/110)) -- a read-only
+  Kubernetes MCP server + web UI, so Claude can inspect the cluster
+  directly instead of relaying every `kubectl`/`argocd` command through a
+  person. Deliberately read-only on three independent layers: the chart's
+  default ClusterRole is `get/list/watch` only, `--mcp-read-only` drops
+  write tools from the MCP catalog entirely, and the signed-in OIDC
+  identity (reusing the shared "Homelab SSO" Google client, see below) is
+  bound to a dedicated read-only ClusterRole, never cluster-admin. Also
+  wired up Radar's own Argo CD API integration (a dedicated, read-only
+  `radar` local Argo CD account) for sync status/history in its GitOps
+  views. Served at `https://radar.lab.taku.ie` (renamed from
+  `radar-mcp.lab.taku.ie` after the first pass).
+
+* **Real bug:** after enabling Google OIDC on Radar, its own web UI showed
+  most CRDs (Argo, Cilium, cert-manager, Longhorn, ...) correctly but
+  `tuppr.home-operations.com`'s `KubernetesUpgrade`/`TalosUpgrade`
+  (`apps/tuppr`) as "no access" -- even though Radar's ServiceAccount
+  itself could already read them (`kubectl auth can-i list
+  applications.argoproj.io --as=system:serviceaccount:radar:radar` => yes).
+  Root cause: Radar gates every cluster-scoped kind and CRD a *second*
+  time, per-kind, against the *signed-in user's own* RBAC, separately from
+  its ServiceAccount's -- and the built-in `view` ClusterRole we'd bound
+  that identity to only covers CRDs whose own chart opts into
+  view/edit/admin aggregation itself, which most popular projects do
+  (Argo, Cilium, cert-manager, Longhorn) but narrower ones like tuppr
+  don't. Fixed by replacing that `view` binding with a dedicated wildcard
+  `get/list/watch` ClusterRole for the same identity
+  ([homelab-apps#108](https://github.com/conallob/homelab-apps/pull/108))
+  -- still strictly read-only, just not chasing every CRD group by name.
+  That fix's first attempt failed sync outright with `roleRef: ... field
+  is immutable`: a `ClusterRoleBinding`'s `roleRef` can't be repointed at a
+  different `ClusterRole` in place, so the binding had to be renamed
+  rather than edited
+  ([homelab-apps#109](https://github.com/conallob/homelab-apps/pull/109)).
+
+* Exposed Longhorn's UI at `https://longhorn.lab.taku.ie`
+  ([homelab-apps#112](https://github.com/conallob/homelab-apps/pull/112))
+  -- it had no `HTTPRoute` at all before this, only reachable via
+  `kubectl port-forward`. Fronted by `oauth2-proxy` rather than exposed
+  directly, same pattern as Tinkerbell: the dashboard has no auth of its
+  own and can delete/detach volumes, and its `longhorn-frontend` Service
+  is a plain ClusterIP with no network restriction, so a
+  `CiliumNetworkPolicy` now restricts it to only `oauth2-proxy`.
+
 
 ## 2026-11-30
 
