@@ -1,0 +1,31 @@
+# Dedicates the NVMe's free space (what patch-ephemeral-nvme.yaml's EPHEMERAL
+# volume didn't claim) to Longhorn's storage. Talos auto-mounts this at
+# /var/mnt/longhorn and auto-exposes it to the kubelet and to pods' hostPath
+# mounts -- confirmed in siderolabs/talos source
+# (internal/app/machined/pkg/system/services/kubelet.go rbinds the whole
+# /var/mnt tree into the kubelet container already), so no extraMounts patch
+# is needed on top of this one, unlike older Talos+Longhorn guides.
+#
+# Only apply to nodes with a real 1TB NVMe -- lab-node-2 and lab-node-3
+# (lab.taku.ie/nvme: 1tb, see cfg/talos/nodes/). Those two files also carry
+# the matching node.longhorn.io/create-default-disk label Longhorn itself
+# looks for (apps/longhorn's createDefaultDiskLabeledNodes setting in
+# homelab-apps), so node selection lives entirely in that hardware-flavour
+# label, not a hostname list anywhere.
+#
+# minSize only, no max, same as patch-ephemeral-nvme.yaml -- Talos's own
+# provisioner then takes whatever is left on the disk rather than a guessed
+# number. This only carves a NEW partition out of free space; it never
+# touches the existing EPHEMERAL one, so it's safe to apply even if unsure
+# how much free space remains -- it simply fails to provision (no data loss)
+# if there isn't at least minSize free. Check it provisioned with
+# `talosctl -n <ip> get volumestatus longhorn` after applying.
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: longhorn
+provisioning:
+  diskSelector:
+    match: disk.transport == "nvme"
+  minSize: 100GiB
+filesystem:
+  type: xfs
