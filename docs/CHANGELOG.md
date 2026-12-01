@@ -13,6 +13,21 @@ tags:
 
 ## 2026-12-01
 
+* **Public exposure via Cloudflare Tunnel.** Added
+  [conallob/homelab-apps#114](https://github.com/conallob/homelab-apps/pull/114):
+  `apps/cloudflare-operator` runs
+  [adyanth/cloudflare-operator](https://github.com/adyanth/cloudflare-operator)
+  v0.14.0 and a `homelab` `ClusterTunnel` for `taku.ie`, so a chosen few
+  Services (first candidate: radar's MCP endpoint, for Claude) can be reached
+  from the internet without a port forward. Decision: use per-Service
+  `TunnelBinding`s that route straight to the Service, **not** a second
+  Gateway/HTTPRoute path. The tradeoff is losing Gateway-level controls
+  (`allowedRoutes` label gating, HTTPRoute path matches, `request: 0s`
+  timeouts); in exchange the internet-facing path is one object per exposed
+  Service and easy to audit (`kubectl get tunnelbindings -A`), and the LAN
+  `*.lab.taku.ie` Gateway stays untouched. Each exposed service must still
+  authenticate itself. No Service is bound yet.
+
 * **Real bug:** Longhorn's `longhorn-manager` pods crashlooped on every
   CM4 `lab-node-<N>` immediately after
   [decisions/003-longhorn-csi.md](decisions/003-longhorn-csi.md) synced --
