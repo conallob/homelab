@@ -663,8 +663,8 @@ tags:
   Minecraft/Mojang; a taku.ie-only workload, so deliberately not at Meadow
   Close):
   [conallob/homelab-apps#81](https://github.com/conallob/homelab-apps/pull/81)
-  (and [#82](https://github.com/conallob/homelab-apps/pull/82), the labels and
-  fixes below on the cluster side, still open when this was written),
+  (then [#82](https://github.com/conallob/homelab-apps/pull/82), the labels and
+  fixes below on the cluster side),
   [conallob/Home-Assistant-Config#105](https://github.com/conallob/Home-Assistant-Config/pull/105)
   (then [#107](https://github.com/conallob/Home-Assistant-Config/pull/107) and
   [#108](https://github.com/conallob/Home-Assistant-Config/pull/108)) and
