@@ -13,6 +13,24 @@ tags:
 
 ## 2026-12-01
 
+* **Real bug:** Longhorn's `longhorn-manager` pods crashlooped on every
+  CM4 `lab-node-<N>` immediately after
+  [decisions/003-longhorn-csi.md](decisions/003-longhorn-csi.md) synced --
+  `failed to check environment, please make sure you have iscsiadm/
+  open-iscsi installed on the host ... nsenter: failed to execute
+  iscsiadm: No such file or directory`. Root cause, traced to the actual
+  schematic content (not guessed): the CM4 schematic in use
+  (`6b700850e8...`, see 2026-09-19 below) carries no Talos system
+  extensions at all -- `iscsi-tools` (what the crash names) and
+  `util-linux-tools` (Longhorn's other commonly-needed one) were never
+  on these nodes' images. Generated a new schematic
+  (`4d3af2e8595753f0e4df3ee2c49a61f47188781fb21df7d02da09d79631f11f1`)
+  carrying the same overlay/console args plus both extensions; each of
+  the 6 CM4 nodes needs `talosctl upgrade --image
+  factory.talos.dev/installer/4d3af2e8...:v1.14.7` to pick it up --
+  this is a one-time manual step, `cfg/talos/nodes/<node>.yaml`'s
+  per-node patches don't carry installer-image references.
+
 * Added Longhorn as the cluster's CSI -- see
   [decisions/003-longhorn-csi.md](decisions/003-longhorn-csi.md) for why,
   and the node-selection-by-label approach. `cfg/talos/patch-longhorn-nvme.yaml`
