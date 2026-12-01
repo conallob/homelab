@@ -662,9 +662,14 @@ tags:
   cluster and Woodlands run a shared gaming-cloud probe (Nintendo, Fortnite/Epic,
   Minecraft/Mojang; a taku.ie-only workload, so deliberately not at Meadow
   Close):
-  [conallob/homelab-apps#81](https://github.com/conallob/homelab-apps/pull/81),
+  [conallob/homelab-apps#81](https://github.com/conallob/homelab-apps/pull/81)
+  (and [#82](https://github.com/conallob/homelab-apps/pull/82), the labels and
+  fixes below on the cluster side, still open when this was written),
   [conallob/Home-Assistant-Config#105](https://github.com/conallob/Home-Assistant-Config/pull/105)
-  and [conallob/Home-Assistant-Meadow-Close#2](https://github.com/conallob/Home-Assistant-Meadow-Close/pull/2).
+  (then [#107](https://github.com/conallob/Home-Assistant-Config/pull/107) and
+  [#108](https://github.com/conallob/Home-Assistant-Config/pull/108)) and
+  [conallob/Home-Assistant-Meadow-Close#2](https://github.com/conallob/Home-Assistant-Meadow-Close/pull/2)
+  (then [#3](https://github.com/conallob/Home-Assistant-Meadow-Close/pull/3)).
   Worth knowing, none of it obvious from the docs:
   * Cloudprober's gRPC server is **off unless `grpc_port` is set**, so each
     Home Assistant config had to enable it.
