@@ -13,6 +13,37 @@ tags:
 
 ## 2026-12-01
 
+* **Real bug:** the first `apps/cloudflare-operator` sync sat in
+  `ComparisonError` ("error reading helm chart from .../apps/cloudflare-operator/Chart.yaml:
+  no such file or directory"), and kept coming back after deleting the
+  Application and restarting the ApplicationSet controller. Root cause, from
+  `kubectl diff` against the live object: the `homelab-apps` ApplicationSet
+  is applied by hand from `bootstrap/` and had drifted behind `main`
+  (generation 3, also missing earlier `ignoreDifferences` rules), so it had
+  no exclusion or Kustomize generator for the new directory. The generic
+  `apps/*` template gave the Application a `helm:` block on every source,
+  which makes Argo CD treat it as Helm regardless of the
+  `kustomization.yaml`. Fix: [conallob/homelab-apps#115](https://github.com/conallob/homelab-apps/pull/115)
+  adds a `bootstrap` Application that syncs the AppProject and ApplicationSet
+  from `main` (self-heal on, prune off, `default` project, not listing
+  itself), applied once by hand. Decision: no pruning, because deleting the
+  ApplicationSet would cascade to every generated Application.
+
+* **Public exposure via Cloudflare Tunnel.** Added
+  [conallob/homelab-apps#114](https://github.com/conallob/homelab-apps/pull/114):
+  `apps/cloudflare-operator` runs
+  [adyanth/cloudflare-operator](https://github.com/adyanth/cloudflare-operator)
+  v0.14.0 and a `homelab` `ClusterTunnel` for `taku.ie`, so a chosen few
+  Services (first candidate: radar's MCP endpoint, for Claude) can be reached
+  from the internet without a port forward. Decision: use per-Service
+  `TunnelBinding`s that route straight to the Service, **not** a second
+  Gateway/HTTPRoute path. The tradeoff is losing Gateway-level controls
+  (`allowedRoutes` label gating, HTTPRoute path matches, `request: 0s`
+  timeouts); in exchange the internet-facing path is one object per exposed
+  Service and easy to audit (`kubectl get tunnelbindings -A`), and the LAN
+  `*.lab.taku.ie` Gateway stays untouched. Each exposed service must still
+  authenticate itself. No Service is bound yet.
+
 * **Real bug:** Longhorn's `longhorn-manager` pods crashlooped on every
   CM4 `lab-node-<N>` immediately after
   [decisions/003-longhorn-csi.md](decisions/003-longhorn-csi.md) synced --
