@@ -13,6 +13,22 @@ tags:
 
 ## 2026-12-01
 
+* **Real bug:** the first `apps/cloudflare-operator` sync sat in
+  `ComparisonError` ("error reading helm chart from .../apps/cloudflare-operator/Chart.yaml:
+  no such file or directory"), and kept coming back after deleting the
+  Application and restarting the ApplicationSet controller. Root cause, from
+  `kubectl diff` against the live object: the `homelab-apps` ApplicationSet
+  is applied by hand from `bootstrap/` and had drifted behind `main`
+  (generation 3, also missing earlier `ignoreDifferences` rules), so it had
+  no exclusion or Kustomize generator for the new directory. The generic
+  `apps/*` template gave the Application a `helm:` block on every source,
+  which makes Argo CD treat it as Helm regardless of the
+  `kustomization.yaml`. Fix: [conallob/homelab-apps#115](https://github.com/conallob/homelab-apps/pull/115)
+  adds a `bootstrap` Application that syncs the AppProject and ApplicationSet
+  from `main` (self-heal on, prune off, `default` project, not listing
+  itself), applied once by hand. Decision: no pruning, because deleting the
+  ApplicationSet would cascade to every generated Application.
+
 * **Public exposure via Cloudflare Tunnel.** Added
   [conallob/homelab-apps#114](https://github.com/conallob/homelab-apps/pull/114):
   `apps/cloudflare-operator` runs
