@@ -25,7 +25,9 @@ tags:
   outage was under about 2 seconds. After the reboot all four etcd members were
   present, nothing was a learner, exactly one node held the VIP (`lab-ctrl-3`, no
   failback) and `lab-ctrl-2` was `Ready` again. `kubectl` through
-  `k8s.lab.taku.ie` worked while the cluster drained.
+  `k8s.lab.taku.ie` worked while the cluster drained. After the uncordon and one
+  stale pod deleted (below), `kubectl get pods -A` showed nothing outside
+  `Running` or `Succeeded`.
   - **What it did not test:** a hard power loss, where the holder gets no chance to
     hand the VIP over; that is where a real failover time would show. Each probe
     opens a new connection, so a long-lived watch through the VIP would have had to
