@@ -216,6 +216,33 @@ the eMMC). One node at a time, with the other etcd members healthy and `kubectl 
 
 Not yet done for `lab-ctrl-2` or `lab-ctrl-3`: neither has an NVMe fitted (see [HARDWARE](HARDWARE.md)).
 
+## Kubernetes API VIP
+
+Replaces the cluster endpoint `https://192.168.6.101:6443` (`lab-node-1`) with `https://192.168.6.6:6443`; the reasoning is in
+[decisions/004](decisions/004-kubernetes-api-vip.md). **Planned, not yet applied.** Nothing here changes a node until you run it.
+
+1. **DNS first.** In Cloudflare, add DNS-only A records `api.lab.taku.ie` and `k8s.lab.taku.ie` to `192.168.6.6`. They must be
+   explicit: `*.lab.taku.ie` points at the Gateway (`192.168.7.1`), so without them the names resolve there.
+2. **Phase A: the VIP and the certificate names** (`cfg/talos/patch-apiserver-vip.yaml`; control planes only, a worker refuses
+   it). One control plane at a time, CM5s first, `lab-node-1` last and only if it is still a control plane. Dry-run, apply, and
+   wait for its apiserver to be `1/1` before the next (the SAN change restarts it):
+```
+talosctl -e <ip> -n <ip> patch mc --patch @cfg/talos/patch-apiserver-vip.yaml --dry-run
+talosctl -e <ip> -n <ip> patch mc --patch @cfg/talos/patch-apiserver-vip.yaml
+kubectl -n kube-system get pods -o wide | grep kube-apiserver
+```
+3. **Check it before changing the endpoint.** The VIP answers, the certificate has the new names, and exactly one node holds it:
+```
+curl -sk https://192.168.6.6:6443/livez; echo
+openssl s_client -connect 192.168.6.6:6443 -servername k8s.lab.taku.ie </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName
+for n in 192.168.6.201 192.168.6.202 192.168.6.203; do echo "== $n"; talosctl -e $n -n $n get addresses | grep 192.168.6.6; done
+```
+4. **Phase B: the endpoint** (`cfg/talos/patch-cluster-endpoint.yaml`), control planes one at a time, then workers (it is valid on
+   both). Then patch the vault's `controlplane.yaml` and `worker.yaml` the same way with `bin/op-vault`, so new and reinstalled
+   nodes join through the VIP, and refresh your kubeconfig with `talosctl kubeconfig --force`. Keep the talosconfig endpoints as
+   node IPs, not the VIP.
+5. **Join builds after this** include both patches for a control plane, and the endpoint patch for a worker.
+
 ## Install CNI
 
 Install Cilium via Helm per https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium, without `kube-proxy` and with `gateway-api`.

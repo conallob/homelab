@@ -13,6 +13,44 @@ tags:
 
 ## 2026-12-03
 
+* **Decision: the Kubernetes API gets a Talos-managed VIP, `192.168.6.6`, with
+  the names `api.lab.taku.ie` and `k8s.lab.taku.ie`. Prepared and validated,
+  not applied.** This is the endpoint change that retiring `lab-node-1` from the
+  control plane depends on; the reasoning and the alternatives are in
+  [decisions/004](decisions/004-kubernetes-api-vip.md). Two patches
+  (`cfg/talos/patch-apiserver-vip.yaml` for the VIP and the certificate names,
+  control planes only; `cfg/talos/patch-cluster-endpoint.yaml` for the endpoint)
+  and a rollout runbook in `BOOTSTRAPPING.md`. Validated with a v1.14.7
+  `talosctl`: both on a generated control-plane base, the endpoint patch also on
+  a worker base, and the VIP patch is correctly refused on a worker. Not checked:
+  against the vault's real `controlplane.yaml` and `worker.yaml`, the live
+  apiserver restart, or `lab-node-1`'s interface name (assumed `end0`). The
+  endpoint is the IP, not a name, so the cluster does not depend on DNS to find
+  its API server. An L2 VIP is failover, not load balancing: clients using it all
+  reach one control plane's apiserver, so this does not fix the apiserver skew
+  from 2026-11-30. DNS needs explicit A records because `*.lab.taku.ie` is a
+  DNS-only Cloudflare wildcard to the Gateway (`192.168.7.1`). `CLAUDE.md` now
+  lists `192.168.6.6` as planned; the old `192.168.6.250` row is gone.
+
+* **A block for Talos-managed VIPs, and a smaller DHCP pool.** Retiring
+  `lab-node-1` from the control plane needs a Kubernetes API endpoint that is not
+  `lab-node-1` itself (still `https://192.168.6.101:6443`), so a VIP is needed
+  that Talos, not Cilium, manages. Decision: put it in `192.168.6.2–192.168.6.99`,
+  not in Cilium's `192.168.7.0/24`. Both are on-link in the `/23`, so reachability
+  is not the reason; the reasons are that Cilium's pool allocates the lowest free
+  address, so a Talos VIP inside it could be handed to a Service, and that the API
+  endpoint must keep working when Cilium does not (Talos's `Layer2VIPConfig` is
+  elected through etcd and announced by Talos). The old `192.168.6.250` sat inside
+  the DHCP range. The Unifi DHCP pool was changed from `192.168.6.10–.254` to
+  `192.168.6.100–192.168.6.230`, which also frees `.231–.254`; `CLAUDE.md` now
+  states the range and the convention (workers `.101+`, control planes `.201+`,
+  VIPs assigned by hand), and `docs/decisions/002-cilium-l2-vips.md` has a dated
+  update. The lease time is 86400 seconds, so a client that already held an
+  address in `.10–.99` keeps it for up to a day; that was not checked. No VIP is
+  allocated yet, and the repo's `cfg/dnsmasq.conf` still has its own old
+  `dhcp-range=192.168.6.10,192.168.6.128` (whether that file is what is running,
+  or the proxy-mode dnsmasq in `docs/SOFTWARE.md`, was not checked).
+
 * **Three "dead" 1 TB NVMe drives were fine: the adapter was the problem.** None
   of the three appeared when connected to the Mac through a bare M.2-to-USB-C
   adapter board, and the first conclusion was RMAs. The bare board held the

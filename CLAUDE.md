@@ -68,13 +68,21 @@ kubectl apply -f cfg/talos/cilium-lb.yaml
 | Purpose | IP / Range |
 |---------|-----------|
 | Lab subnet | `192.168.6.0/23` (domain: `lab.taku.ie`) |
-| DHCP range | `192.168.6.10–192.168.6.254` |
-| Control plane VIP | `192.168.6.250` (in the 20260919 patches only; the live cluster endpoint is `lab-node-1`, `192.168.6.101`) |
+| DHCP range | `192.168.6.100–192.168.6.230` |
+| Talos-managed VIPs (L2, assigned by hand) | `192.168.6.2–192.168.6.99` |
+| Kubernetes API VIP | `192.168.6.6` (`api.lab.taku.ie`, `k8s.lab.taku.ie`; planned, not yet applied: the live cluster endpoint is still `lab-node-1`, `192.168.6.101`; see `docs/decisions/004-kubernetes-api-vip.md`) |
 | Console server / dnsmasq | `192.168.6.254` |
 | lab-gateway (`*.lab.taku.ie`) | `192.168.7.1` |
 | Cloudprober LoadBalancer (HTTP 9313, gRPC 9314) | `192.168.7.2` |
 | Tinkerbell LoadBalancer | `192.168.7.67` |
 | Cilium LoadBalancer VIPs (L2) | `192.168.7.1–192.168.7.254` |
+
+Talos VIPs (`Layer2VIPConfig`, e.g. the Kubernetes API) are not allocated
+automatically like Cilium's: pick an unused address in `192.168.6.2–192.168.6.99`,
+which is outside DHCP and outside Cilium's pool, and add it to the table above.
+Use such a VIP for the Kubernetes API only, never as a `talosctl` endpoint: it
+depends on etcd. Node addresses are conventionally `.101` onwards for workers and
+`.201` onwards for control planes (Unifi reservations).
 
 VIP allocation: each Service gets its own VIP, the lowest free address in
 `192.168.7.0/24`, unless the last octet can carry the protocol's well-known port

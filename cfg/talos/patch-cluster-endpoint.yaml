@@ -1,0 +1,8 @@
+# Phase B of the Kubernetes API VIP: point the cluster endpoint at the VIP instead of lab-node-1 (192.168.6.101).
+# Apply only after patch-apiserver-vip.yaml is on every control plane and https://192.168.6.6:6443 answers with a certificate
+# that has the new SANs. Control planes first, one at a time, then workers; also patch the vault's controlplane.yaml and
+# worker.yaml so new and reinstalled nodes join through the VIP.
+# The endpoint is the IP, not a DNS name, so the cluster does not depend on DNS to find its own API server.
+apiVersion: v1alpha1
+kind: KubeClusterConfig
+endpoint: https://192.168.6.6:6443
