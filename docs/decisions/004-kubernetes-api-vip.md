@@ -37,5 +37,6 @@ a name, so the cluster does not need DNS to find its own API server; the names a
   node's apiserver. In-cluster clients still spread through KubePrism, which does not use the VIP. This does not fix the apiserver
   skew seen on 2026-11-30; it removes the single endpoint.
 * The VIP depends on etcd quorum, so it is for the Kubernetes API only, never a `talosctl` endpoint.
-* The SAN change restarts each apiserver, so it is rolled out one control plane at a time (see
-  [BOOTSTRAPPING](../BOOTSTRAPPING.md), Kubernetes API VIP).
+* Rolled out on 2026-12-03 (see [BOOTSTRAPPING](../BOOTSTRAPPING.md), Kubernetes API VIP). The certificate names took effect
+  without an apiserver restart; changing the endpoint did recreate the control-plane pods on each control plane, which is why both
+  phases go one control plane at a time.
