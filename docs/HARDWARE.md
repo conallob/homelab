@@ -81,10 +81,16 @@ Each node carries hardware-flavour labels under the `lab.taku.ie/` prefix, set b
 | lab-node-2 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            |
 | lab-node-3 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            |
 | lab-node-4 | `cm4` | `8gb` | `32gb` | `none` | `computeblade-basic` | `uptime-labs`            |
+| lab-ctrl-1 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              |
 | lab-ctrl-2 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              |
 | lab-ctrl-3 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              |
 
 Values are measured from each node (`talosctl get disks`, `memorymodules`).
+
+`lab-ctrl-1` runs from its NVMe. `lab-ctrl-2` and `lab-ctrl-3` currently have **no NVMe fitted** and run from their eMMC, though
+both files still say `nvme: 128gb`: `lab-ctrl-2`'s drive was pulled (the image on both disks was a trap), and `lab-ctrl-3`'s
+128 GB drive is out for a Waveshare RMA (accepted 2026-12-03; the replacement ships with a recent Waveshare order). Fitting a
+replacement means following Phase 2 in [BOOTSTRAPPING](BOOTSTRAPPING.md), not dropping a blank drive in.
 
 `lab.taku.ie/talos-version` (e.g. `v1.14.4`) tracks the Talos version each node runs. Unlike the labels above it is **not** in `cfg/talos/nodes/<node>.yaml`: machine config would pin a stale value. Instead a post-upgrade hook on the `TalosUpgrade` in [homelab-apps](https://github.com/conallob/homelab-apps)'s `apps/tuppr` sets it from each node's reported `osImage` at the end of every upgrade run. Check it with `kubectl get nodes -L lab.taku.ie/talos-version`.
 

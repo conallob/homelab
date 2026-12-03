@@ -13,6 +13,38 @@ tags:
 
 ## 2026-12-03
 
+* **Three "dead" 1 TB NVMe drives were fine: the adapter was the problem.** None
+  of the three appeared when connected to the Mac through a bare M.2-to-USB-C
+  adapter board, and the first conclusion was RMAs. The bare board held the
+  (Crucial P3 Plus) drive propped at an angle with no screw, hung unsupported off
+  the port, had no heatsink, and its LED came on after a reseat and then went
+  off. A different, enclosed adapter showed all three drives, each with the right
+  capacity, and an 8 GB read test (`dd ... bs=16m count=500`) passed on each with
+  no errors, at about 40 MB/s, which is USB 2.0 speed and means the cable or port
+  limits it, not the drives. One carried a Talos image layout with 998 GB free (it
+  had been flashed and never installed, so it held no data); the other two were
+  already blank. The imaged one was zeroed at both ends, so all three are blank
+  1 TB drives ready as Longhorn data disks (subject to the CM5 `grub>` caveat
+  above for any CM5 on the current image). Whether the three were distinct
+  drives was not confirmed from their serial numbers.
+  - **A wrong inference worth recording:** an empty `system_profiler
+    SPUSBDataType` was read as "the Mac does not see the adapter". On current
+    macOS that data type is the deprecated one (`SPUSBHostDataType` is the one that
+    lists USB devices), so the empty output meant nothing. The conclusion that the
+    first adapter was at fault still held, because a different adapter fixed it,
+    not because of that output.
+  - **The 128 GB drive from `lab-ctrl-3`** also did not appear in the good
+    enclosure, with its seating at the 2242 size unverified and the control test
+    (a known-good drive of the same model) not run. The drive is covered by a
+    Waveshare RMA that was already submitted and accepted, with the replacement
+    arriving in a recent Waveshare order, so it was not investigated further. The
+    earlier note that its bootloader `PCIe timeout` could be the slot or the drive
+    is unresolved, not disproved.
+  - **Moving a node onto a replacement NVMe:** Phase 2 in `BOOTSTRAPPING.md` is
+    now the procedure used on `lab-ctrl-1` (image on the NVMe first, then a
+    whole-disk reset), and `docs/HARDWARE.md` records which nodes have no NVMe
+    fitted. `lab-ctrl-1` was added to its labels table, where it was missing.
+
 * **`lab-ctrl-1` is the fourth control plane, with the NVMe as its system disk
   and etcd store.** Joined at `192.168.6.201`, hostname `lab-ctrl-1` in etcd and
   Kubernetes, `Ready` with its Cilium, controller-manager and scheduler pods
