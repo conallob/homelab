@@ -1,4 +1,4 @@
-# Hardware flavour labels for lab-node-1 (see docs/HARDWARE.md)
+# Hardware flavour labels (see docs/HARDWARE.md) and the explicit hostname for lab-node-1: a worker base from the vault has auto: stable, and the hostname names the node in Kubernetes.
 apiVersion: v1alpha1
 kind: KubeNodeConfig
 labels:
@@ -8,3 +8,8 @@ labels:
   lab.taku.ie/nvme: 128gb
   lab.taku.ie/baseboard: computeblade-dev
   lab.taku.ie/baseboard-manufacturer: uptime-labs
+---
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: "off"
+hostname: lab-node-1
