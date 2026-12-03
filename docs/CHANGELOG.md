@@ -11,6 +11,62 @@ tags:
 ---
 # Changelog
 
+## 2026-12-03
+
+* **`lab-ctrl-1` is the fourth control plane, with the NVMe as its system disk
+  and etcd store.** Joined at `192.168.6.201`, hostname `lab-ctrl-1` in etcd and
+  Kubernetes, `Ready` with its Cilium, controller-manager and scheduler pods
+  running, and an etcd member that is not a learner with its applied index equal
+  to the index. Its `kube-apiserver` pod was `0/1` at 13 seconds (the new nodes
+  all start that way); its final readiness was not recorded. The path to it was
+  not straight, and the middle of it is the useful part.
+  - **The board was not booted the way it was described.** It came up in Talos
+    maintenance mode with the image on both its eMMC and its NVMe, so
+    `talosctl get systemdisk --insecure` said `mmcblk0` and
+    `discoveredvolumes` showed two sets of `EFI`, `BIOS`, `BOOT` and `META`: the
+    duplicate-image trap from `lab-ctrl-2`. `talosctl get links` also confirmed
+    the MAC `88:a2:9e:51:a3:0a` for `end0`, which `docs/HARDWARE.md` had only by
+    elimination (updated).
+  - **Real bug: it joined on the eMMC even though the config named the NVMe.**
+    The config was applied before the eMMC was cleared, and
+    `patch-cm5-controlplane-nvme-unattended.yaml`'s `/dev/nvme0n1` selector did
+    nothing, because the `UnattendedInstallConfig` disk is only used by a real
+    install. A flashed disk already has META, so Talos runs from whichever disk
+    it discovered first. Result: `STATE` on `mmcblk0p5` and `EPHEMERAL` (60 GB,
+    so etcd) on `mmcblk0p6`, with the NVMe's copy of the image untouched.
+  - **Fix, entirely over the API, with no `rpiboot` and no reflash:**
+    `talosctl reset --graceful --wipe-mode system-disk --reboot`. The Talos
+    source confirms what `system-disk` does (`ResetSystemDisk` wipes the whole
+    device with `partition.WipeWithSignatures`, partition table included), so
+    the eMMC became blank, the node left etcd cleanly (back to three members) and
+    rebooted onto the NVMe. That is safe only because the NVMe held an identical
+    image (its `BOOT` showed as `xfs`); with no second copy it would have meant a
+    reflash. Not the same as `--system-labels-to-wipe`, which keeps the image and
+    was used earlier for `lab-ctrl-3`'s wrong-hostname join.
+  - **It did not stop at `grub>`**, which was the risk with a blank eMMC next to
+    an image on the NVMe on a build without the UUID patch. That is one more
+    observation that the NVMe is numbered ahead of the eMMC (the first was
+    `lab-ctrl-2`'s original `grub>`), not a proof.
+  - **A stale cordoned Node object** from the graceful drain
+    (`NotReady,SchedulingDisabled`) would have come back cordoned, so it was
+    deleted before the second apply. The same config then put `STATE` on
+    `nvme0n1p5` and `EPHEMERAL` (126 GB) on `nvme0n1p6`, with four voting etcd
+    members.
+  - **Decision: four members is a stepping stone, not the plan.** `lab-node-1`
+    (the overloaded 8 GB CM4) is to be retired from the control plane and
+    reinstalled as a worker, leaving three CM5 control planes. It is not done.
+    Retiring it first would have left two etcd members, so `lab-ctrl-1` had to
+    join first. The blocker is the cluster endpoint, still
+    `https://192.168.6.101:6443`, which is `lab-node-1` itself: a kubeconfig,
+    talosconfig or `worker.yaml` pointing at it breaks when it stops being a
+    control plane, and reinstalling it as a worker with that endpoint would be
+    circular. The fix is a VIP with the certificate SANs it needs, on all three
+    CM5s; not started.
+  - **Leftovers, unrelated to the join:** four `Error` pods about 37 hours old
+    (kube-state-metrics, Longhorn's csi-provisioner, reloader and the VPA
+    recommender), all on `lab-node-4`, so that worker was shut down or rebooted
+    then. Each had running replacements and the stale ones were deleted.
+
 ## 2026-12-01
 
 * **Real bug:** the first `apps/cloudflare-operator` sync sat in
