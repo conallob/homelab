@@ -43,8 +43,12 @@ tags:
     the Tinkerbell oauth2-proxy, the Headlamp Tailscale proxy, `mcp-jetkvm`, VPA),
     so a bare reboot would have dropped all of it for minutes; drain first. A stale
     `Error` VPA updater pod on `lab-node-4` was deleted (two other replicas were
-    running), and `lab-node-4` appears to have restarted again about three hours
-    earlier, for a reason that was not found.
+    running). `lab-node-4` had restarted about three hours earlier: its kernel log
+    starts at 18:05:20 UTC on 2026-12-03 with a clean cold boot, no panic or
+    watchdog message, and the command line `BOOT_IMAGE=/B/vmlinuz`, the B slot of
+    Talos's A/B boot entries, which fits an upgrade-triggered reboot (the cluster
+    runs `tuppr`). That reading is not confirmed, and `dmesg` cannot say why the
+    previous boot ended.
 
 * **ESPHome remote-build servers are now reachable on port 6055 through the
   `lab` Gateway.** `esphome-builder-ha-N.lab.taku.ie` didn't work as a build
