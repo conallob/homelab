@@ -1,0 +1,16 @@
+# Phase A of the Kubernetes API VIP (see docs/decisions/004-kubernetes-api-vip.md): the Talos-managed VIP on every control
+# plane, and the names the apiserver certificate must carry. Does not change the cluster endpoint, so it is safe to apply
+# to a live cluster: one control plane at a time, waiting for its kube-apiserver to be Ready (the SAN change restarts it).
+#   talosctl -e <node-ip> -n <node-ip> patch mc --patch @cfg/talos/patch-apiserver-vip.yaml
+# The VIP is elected through etcd and announced on end0; use it for the Kubernetes API only, never as a talosctl endpoint.
+apiVersion: v1alpha1
+kind: Layer2VIPConfig
+name: 192.168.6.6
+link: end0
+---
+apiVersion: v1alpha1
+kind: KubeAPIServerConfig
+certExtraSANs:
+  - 192.168.6.6
+  - api.lab.taku.ie
+  - k8s.lab.taku.ie

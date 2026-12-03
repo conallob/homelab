@@ -69,8 +69,8 @@ kubectl apply -f cfg/talos/cilium-lb.yaml
 |---------|-----------|
 | Lab subnet | `192.168.6.0/23` (domain: `lab.taku.ie`) |
 | DHCP range | `192.168.6.100–192.168.6.230` |
-| Talos-managed VIPs (L2, assigned by hand) | `192.168.6.2–192.168.6.99` (none allocated yet) |
-| Control plane VIP | `192.168.6.250` (in the 20260919 patches only; the live cluster endpoint is `lab-node-1`, `192.168.6.101`) |
+| Talos-managed VIPs (L2, assigned by hand) | `192.168.6.2–192.168.6.99` |
+| Kubernetes API VIP | `192.168.6.6` (`api.lab.taku.ie`, `k8s.lab.taku.ie`; planned, not yet applied: the live cluster endpoint is still `lab-node-1`, `192.168.6.101`; see `docs/decisions/004-kubernetes-api-vip.md`) |
 | Console server / dnsmasq | `192.168.6.254` |
 | lab-gateway (`*.lab.taku.ie`) | `192.168.7.1` |
 | Cloudprober LoadBalancer (HTTP 9313, gRPC 9314) | `192.168.7.2` |
