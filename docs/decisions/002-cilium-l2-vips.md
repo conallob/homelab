@@ -70,3 +70,11 @@ Config lives in `cfg/talos/cilium-values.yaml` and
   (Tinkerbell's `.67`); the current allocations are in `CLAUDE.md`'s Network
   Layout table.
 * BGP remains an option if load spreading or faster failover is needed.
+
+## Update 2026-12-03
+
+The DHCP range above was changed to `192.168.6.100–192.168.6.230` to free
+`192.168.6.2–192.168.6.99` for VIPs that Talos, not Cilium, manages (the
+Kubernetes API VIP). `192.168.7.0/24` stays Cilium's; the two blocks are kept
+apart so a Talos-managed VIP can never be handed to a Service, and so the API
+endpoint does not depend on Cilium being healthy.
