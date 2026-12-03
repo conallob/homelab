@@ -13,6 +13,19 @@ tags:
 
 ## 2026-12-03
 
+* **ESPHome remote-build servers are now reachable on port 6055 through the
+  `lab` Gateway.** `esphome-builder-ha-N.lab.taku.ie` didn't work as a build
+  server from Home Assistant. Root cause: ESPHome's pairing UI dials the hostname
+  on port 6055, but the shared Gateway only had listeners on 80 and 443, so
+  nothing answered on `192.168.7.1:6055` and the HTTPRoute was never consulted
+  (an HTTPRoute can't change the client-facing port; only a Gateway listener can).
+  The peer-link is a WebSocket, so it stays an HTTPRoute rather than a TCPRoute.
+  Fix in [conallob/homelab-apps](https://github.com/conallob/homelab-apps): a
+  plain-HTTP `esphome-peer-link` listener on 6055 in `apps/lab-gateway`, with the
+  builder routes attached to it instead of `https`. Plain HTTP because the
+  stream is Noise-encrypted at the application layer. Untested end to end: the
+  builders are scaled to 0 and the pairing needs HA.
+
 * **The Kubernetes API VIP `192.168.6.6` is live, and the cluster endpoint now
   points at it on every node except `lab-node-1`.** Rolled out after the plan in
   [decisions/004](decisions/004-kubernetes-api-vip.md): explicit DNS records
