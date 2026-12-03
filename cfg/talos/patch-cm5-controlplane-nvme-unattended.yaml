@@ -1,0 +1,11 @@
+# Install settings for a CM5 control plane whose system disk is the NVMe (lab-ctrl-1), for a base that has an
+# UnattendedInstallConfig document (talosctl 1.14 gen). The disk is only used by a real install (netboot):
+# a flashed disk already has META, so Talos runs from the disk it booted. Check `talosctl get systemdisk` first.
+# For an eMMC system disk (lab-ctrl-2, lab-ctrl-3) use patch-cm5-controlplane-unattended.yaml.
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+installer:
+  image: ghcr.io/conallob/installer:v1.14.7
+provisioning:
+  diskSelector:
+    match: disk.dev_path == "/dev/nvme0n1"

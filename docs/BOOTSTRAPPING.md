@@ -105,7 +105,7 @@ talosctl config endpoint <control_plane_IP_1> <control_plane_IP_2> <control_plan
 talosctl kubeconfig --nodes <control-plane-IP>
 ```
 
-## Join the CM5 control planes (lab-ctrl-2, lab-ctrl-3)
+## Join the CM5 control planes (lab-ctrl-1, lab-ctrl-2, lab-ctrl-3)
 
 These join the existing cluster (today `lab-node-1` is the only control plane) as extra etcd members. They need the cluster
 secrets, so use the vault's `controlplane.yaml`, not a freshly generated one. Run from the repo root with
@@ -175,6 +175,17 @@ kubectl delete node <generated-name>
    Do not omit `--system-labels-to-wipe`: the default wipes the whole disk, image included.
    Do `lab-ctrl-3` first (`192.168.6.203`); `lab-ctrl-2` (`192.168.6.202`, `nodes/lab-ctrl-2.yaml`) once its eMMC is
    reflashed and its NVMe wiped.
+
+### lab-ctrl-1: joins with the NVMe as its system disk
+
+`lab-ctrl-1` is flashed with the NVMe as its system disk, so it skips phase 2. The steps are the same as phase 1 with three
+differences: the install patch is `cfg/talos/patch-cm5-controlplane-nvme-unattended.yaml` (selector `/dev/nvme0n1`), the node
+file is `cfg/talos/nodes/lab-ctrl-1.yaml`, and step 2 must report `nvme0n1` as the system disk. Do not add
+`patch-ephemeral-nvme.yaml` (already on the NVMe) or `patch-longhorn-nvme.yaml` (that is for the 1 TB NVMe workers).
+
+**etcd member count.** With `lab-node-1`, `lab-ctrl-2` and `lab-ctrl-3` already in, `lab-ctrl-1` makes four members. An even
+count tolerates no more failures than the odd count below it (three of four must be up, so one loss is still the limit) and
+needs a larger quorum, so four is only worth keeping while `lab-node-1` is on its way out of the control plane.
 
 ### Phase 2: move a node to the NVMe (planned, not yet done)
 
