@@ -65,7 +65,9 @@ tags:
   - **Leftovers, unrelated to the join:** four `Error` pods about 37 hours old
     (kube-state-metrics, Longhorn's csi-provisioner, reloader and the VPA
     recommender), all on `lab-node-4`, so that worker was shut down or rebooted
-    then. Each had running replacements and the stale ones were deleted.
+    then. The likely cause, from memory and not verified: `lab-node-4` was taken
+    down while its NVMe was being worked on. Each pod had running replacements
+    and the stale ones were deleted.
 
 ## 2026-12-01
 
