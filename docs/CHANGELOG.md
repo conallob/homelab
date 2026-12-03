@@ -13,6 +13,39 @@ tags:
 
 ## 2026-12-03
 
+* **The Kubernetes API VIP `192.168.6.6` is live, and the cluster endpoint now
+  points at it on every node except `lab-node-1`.** Rolled out after the plan in
+  [decisions/004](decisions/004-kubernetes-api-vip.md): explicit DNS records
+  first (`k8s.lab.taku.ie` an A record, `api.lab.taku.ie` an alias of it, both
+  resolving to the VIP), then the VIP and certificate names
+  (`patch-apiserver-vip.yaml`) on `lab-ctrl-2`, `lab-ctrl-3` and `lab-ctrl-1`,
+  then the endpoint (`patch-cluster-endpoint.yaml`) on the three CM5 control
+  planes and the three workers. `lab-node-1` was left alone: it is being retired.
+  Checked: every interface is `end0` (MACs matching `docs/HARDWARE.md`); each
+  dry-run diff was exactly the intended lines; each CM5's certificate carries
+  `api.lab.taku.ie`, `k8s.lab.taku.ie` and `192.168.6.6`; exactly one node holds the
+  VIP at a time (`lab-ctrl-2`) and `livez` through it answers `ok`; every node's
+  endpoint was read back (six on the VIP, `lab-node-1` on `192.168.6.101`); all
+  seven nodes stayed `Ready` throughout; Headlamp and the Argo CD login both still
+  work afterwards, which is what broke after the last control-plane API change.
+  - **Two claims in the plan were wrong, and were found by watching.** I had
+    written that the certificate change restarts the apiserver and the endpoint
+    change does not. It was the other way round: the new certificate names were
+    loaded live (on `lab-ctrl-1` with the pod 102 minutes old), while changing the
+    endpoint recreated the kube-apiserver, kube-controller-manager and
+    kube-scheduler pods on each control plane and nothing on the workers.
+    Separately, a few apiserver pods were recreated minutes after a patch for a
+    reason that was not found. `BOOTSTRAPPING.md` and the decision record are
+    corrected. Also: macOS `openssl` is LibreSSL with no `-ext`, so the SAN check
+    uses `-text`; and `Apply was skipped: no changes detected` meant `lab-ctrl-1`
+    already had the endpoint, which its recreated pods had suggested.
+  - **Not done yet:** the vault's `controlplane.yaml` and `worker.yaml` still carry
+    the old endpoint, so a node that joins or reinstalls today would try
+    `192.168.6.101`; that has to be updated before `lab-node-1` is reset, and the
+    kubeconfig refresh is not recorded as done. The VIP is failover, not load
+    balancing, so it does not change the apiserver skew from 2026-11-30. A VIP
+    failover was not tested.
+
 * **Decision: the Kubernetes API gets a Talos-managed VIP, `192.168.6.6`, with
   the names `api.lab.taku.ie` and `k8s.lab.taku.ie`. Prepared and validated,
   not applied.** This is the endpoint change that retiring `lab-node-1` from the

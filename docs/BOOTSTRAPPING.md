@@ -218,30 +218,45 @@ Not yet done for `lab-ctrl-2` or `lab-ctrl-3`: neither has an NVMe fitted (see [
 
 ## Kubernetes API VIP
 
-Replaces the cluster endpoint `https://192.168.6.101:6443` (`lab-node-1`) with `https://192.168.6.6:6443`; the reasoning is in
-[decisions/004](decisions/004-kubernetes-api-vip.md). **Planned, not yet applied.** Nothing here changes a node until you run it.
+The cluster endpoint was `https://192.168.6.101:6443` (`lab-node-1`) and is now `https://192.168.6.6:6443`; the reasoning is in
+[decisions/004](decisions/004-kubernetes-api-vip.md). **Applied on 2026-12-03** to the three CM5 control planes and the three
+workers; `lab-node-1` still has the old endpoint (it is being retired). What follows is the order that was used.
 
-1. **DNS first.** In Cloudflare, add DNS-only A records `api.lab.taku.ie` and `k8s.lab.taku.ie` to `192.168.6.6`. They must be
-   explicit: `*.lab.taku.ie` points at the Gateway (`192.168.7.1`), so without them the names resolve there.
+1. **DNS first.** In Cloudflare, add DNS-only records so `k8s.lab.taku.ie` is an A record to `192.168.6.6` (`api.lab.taku.ie` was
+   made an alias of it). They must be explicit: `*.lab.taku.ie` points at the Gateway (`192.168.7.1`), so without them the names
+   resolve there.
 2. **Phase A: the VIP and the certificate names** (`cfg/talos/patch-apiserver-vip.yaml`; control planes only, a worker refuses
-   it). One control plane at a time, CM5s first, `lab-node-1` last and only if it is still a control plane. Dry-run, apply, and
-   wait for its apiserver to be `1/1` before the next (the SAN change restarts it):
+   it). One control plane at a time, CM5s first. Confirm each node's interface is `end0` first
+   (`talosctl -e <ip> -n <ip> get links | grep end0`). Dry-run, apply, and wait for the apiserver to be `1/1`:
 ```
 talosctl -e <ip> -n <ip> patch mc --patch @cfg/talos/patch-apiserver-vip.yaml --dry-run
 talosctl -e <ip> -n <ip> patch mc --patch @cfg/talos/patch-apiserver-vip.yaml
 kubectl -n kube-system get pods -o wide | grep kube-apiserver
 ```
-3. **Check it before changing the endpoint.** The VIP answers, the certificate has the new names, and exactly one node holds it:
+   The apiserver loaded the new certificate **without** being restarted (on `lab-ctrl-1` the new names were present with the pod
+   still 102 minutes old). Some apiserver pods were recreated a few minutes after a patch for a reason that was not found, so
+   do not read an old pod age straight after applying as "not applied": check the certificate instead.
+3. **Check it before changing the endpoint.** The VIP answers, the certificate has the new names, and exactly one node holds it.
+   macOS `openssl` is LibreSSL and has no `-ext`, so use `-text`:
 ```
 curl -sk https://192.168.6.6:6443/livez; echo
-openssl s_client -connect 192.168.6.6:6443 -servername k8s.lab.taku.ie </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName
+openssl s_client -connect 192.168.6.6:6443 -servername k8s.lab.taku.ie </dev/null 2>/dev/null | openssl x509 -noout -text | grep -A1 'Alternative Name'
 for n in 192.168.6.201 192.168.6.202 192.168.6.203; do echo "== $n"; talosctl -e $n -n $n get addresses | grep 192.168.6.6; done
 ```
-4. **Phase B: the endpoint** (`cfg/talos/patch-cluster-endpoint.yaml`), control planes one at a time, then workers (it is valid on
-   both). Then patch the vault's `controlplane.yaml` and `worker.yaml` the same way with `bin/op-vault`, so new and reinstalled
-   nodes join through the VIP, and refresh your kubeconfig with `talosctl kubeconfig --force`. Keep the talosconfig endpoints as
-   node IPs, not the VIP.
-5. **Join builds after this** include both patches for a control plane, and the endpoint patch for a worker.
+   Also sign in to Headlamp and Argo CD: they are what broke the last time a control plane's API config changed.
+4. **Phase B: the endpoint** (`cfg/talos/patch-cluster-endpoint.yaml`), control planes one at a time, then workers (valid on both).
+   On a control plane this **does** recreate the kube-apiserver, kube-controller-manager and kube-scheduler pods (their kubeconfigs
+   come from the endpoint), so wait for them to be `1/1` between nodes; on a worker nothing restarted. `Apply was skipped: no
+   changes detected` means that node already has the new endpoint. Check every node:
+```
+for n in <all node ips>; do echo "== $n"; talosctl -e $n -n $n get machineconfig -o yaml | grep -A3 'kind: KubeClusterConfig' | grep endpoint | head -1; done
+```
+5. **The vault copies and your kubeconfig** (not recorded as done). So that new and reinstalled nodes join through the VIP, patch the
+   vault's `controlplane.yaml` (both patches) and `worker.yaml` (the endpoint patch) and put them back with `bin/op-vault update`,
+   after backing up the current versions; check the diff before updating. Once the vault base carries them, do **not** also apply
+   `patch-apiserver-vip.yaml` in a join build (a second application can duplicate the SAN list). Refresh your kubeconfig with
+   `talosctl kubeconfig --force` and check `kubectl --server=https://k8s.lab.taku.ie:6443 get nodes` (that also proves the DNS name
+   and the SAN). Keep the talosconfig endpoints as node IPs, never the VIP.
 
 ## Install CNI
 
