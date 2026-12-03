@@ -11,6 +11,96 @@ tags:
 ---
 # Changelog
 
+## 2026-12-03
+
+* **Three "dead" 1 TB NVMe drives were fine: the adapter was the problem.** None
+  of the three appeared when connected to the Mac through a bare M.2-to-USB-C
+  adapter board, and the first conclusion was RMAs. The bare board held the
+  (Crucial P3 Plus) drive propped at an angle with no screw, hung unsupported off
+  the port, had no heatsink, and its LED came on after a reseat and then went
+  off. A different, enclosed adapter showed all three drives, each with the right
+  capacity, and an 8 GB read test (`dd ... bs=16m count=500`) passed on each with
+  no errors, at about 40 MB/s, which is USB 2.0 speed and means the cable or port
+  limits it, not the drives. One carried a Talos image layout with 998 GB free (it
+  had been flashed and never installed, so it held no data); the other two were
+  already blank. The imaged one was zeroed at both ends, so all three are blank
+  1 TB drives ready as Longhorn data disks (subject to the CM5 `grub>` caveat
+  above for any CM5 on the current image). Whether the three were distinct
+  drives was not confirmed from their serial numbers.
+  - **A wrong inference worth recording:** an empty `system_profiler
+    SPUSBDataType` was read as "the Mac does not see the adapter". On current
+    macOS that data type is the deprecated one (`SPUSBHostDataType` is the one that
+    lists USB devices), so the empty output meant nothing. The conclusion that the
+    first adapter was at fault still held, because a different adapter fixed it,
+    not because of that output.
+  - **The 128 GB drive from `lab-ctrl-3`** also did not appear in the good
+    enclosure, with its seating at the 2242 size unverified and the control test
+    (a known-good drive of the same model) not run. The drive is covered by a
+    Waveshare RMA that was already submitted and accepted, with the replacement
+    arriving in a recent Waveshare order, so it was not investigated further. The
+    earlier note that its bootloader `PCIe timeout` could be the slot or the drive
+    is unresolved, not disproved.
+  - **Moving a node onto a replacement NVMe:** Phase 2 in `BOOTSTRAPPING.md` is
+    now the procedure used on `lab-ctrl-1` (image on the NVMe first, then a
+    whole-disk reset), and `docs/HARDWARE.md` records which nodes have no NVMe
+    fitted. `lab-ctrl-1` was added to its labels table, where it was missing.
+
+* **`lab-ctrl-1` is the fourth control plane, with the NVMe as its system disk
+  and etcd store.** Joined at `192.168.6.201`, hostname `lab-ctrl-1` in etcd and
+  Kubernetes, `Ready` with its Cilium, controller-manager and scheduler pods
+  running, and an etcd member that is not a learner with its applied index equal
+  to the index. Its `kube-apiserver` pod was `0/1` at 13 seconds (the new nodes
+  all start that way); its final readiness was not recorded. The path to it was
+  not straight, and the middle of it is the useful part.
+  - **The board was not booted the way it was described.** It came up in Talos
+    maintenance mode with the image on both its eMMC and its NVMe, so
+    `talosctl get systemdisk --insecure` said `mmcblk0` and
+    `discoveredvolumes` showed two sets of `EFI`, `BIOS`, `BOOT` and `META`: the
+    duplicate-image trap from `lab-ctrl-2`. `talosctl get links` also confirmed
+    the MAC `88:a2:9e:51:a3:0a` for `end0`, which `docs/HARDWARE.md` had only by
+    elimination (updated).
+  - **Real bug: it joined on the eMMC even though the config named the NVMe.**
+    The config was applied before the eMMC was cleared, and
+    `patch-cm5-controlplane-nvme-unattended.yaml`'s `/dev/nvme0n1` selector did
+    nothing, because the `UnattendedInstallConfig` disk is only used by a real
+    install. A flashed disk already has META, so Talos runs from whichever disk
+    it discovered first. Result: `STATE` on `mmcblk0p5` and `EPHEMERAL` (60 GB,
+    so etcd) on `mmcblk0p6`, with the NVMe's copy of the image untouched.
+  - **Fix, entirely over the API, with no `rpiboot` and no reflash:**
+    `talosctl reset --graceful --wipe-mode system-disk --reboot`. The Talos
+    source confirms what `system-disk` does (`ResetSystemDisk` wipes the whole
+    device with `partition.WipeWithSignatures`, partition table included), so
+    the eMMC became blank, the node left etcd cleanly (back to three members) and
+    rebooted onto the NVMe. That is safe only because the NVMe held an identical
+    image (its `BOOT` showed as `xfs`); with no second copy it would have meant a
+    reflash. Not the same as `--system-labels-to-wipe`, which keeps the image and
+    was used earlier for `lab-ctrl-3`'s wrong-hostname join.
+  - **It did not stop at `grub>`**, which was the risk with a blank eMMC next to
+    an image on the NVMe on a build without the UUID patch. That is one more
+    observation that the NVMe is numbered ahead of the eMMC (the first was
+    `lab-ctrl-2`'s original `grub>`), not a proof.
+  - **A stale cordoned Node object** from the graceful drain
+    (`NotReady,SchedulingDisabled`) would have come back cordoned, so it was
+    deleted before the second apply. The same config then put `STATE` on
+    `nvme0n1p5` and `EPHEMERAL` (126 GB) on `nvme0n1p6`, with four voting etcd
+    members.
+  - **Decision: four members is a stepping stone, not the plan.** `lab-node-1`
+    (the overloaded 8 GB CM4) is to be retired from the control plane and
+    reinstalled as a worker, leaving three CM5 control planes. It is not done.
+    Retiring it first would have left two etcd members, so `lab-ctrl-1` had to
+    join first. The blocker is the cluster endpoint, still
+    `https://192.168.6.101:6443`, which is `lab-node-1` itself: a kubeconfig,
+    talosconfig or `worker.yaml` pointing at it breaks when it stops being a
+    control plane, and reinstalling it as a worker with that endpoint would be
+    circular. The fix is a VIP with the certificate SANs it needs, on all three
+    CM5s; not started.
+  - **Leftovers, unrelated to the join:** four `Error` pods about 37 hours old
+    (kube-state-metrics, Longhorn's csi-provisioner, reloader and the VPA
+    recommender), all on `lab-node-4`, so that worker was shut down or rebooted
+    then. The likely cause, from memory and not verified: `lab-node-4` was taken
+    down while its NVMe was being worked on. Each pod had running replacements
+    and the stale ones were deleted.
+
 ## 2026-12-01
 
 * **Real bug:** the first `apps/cloudflare-operator` sync sat in

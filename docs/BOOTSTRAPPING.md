@@ -183,16 +183,38 @@ differences: the install patch is `cfg/talos/patch-cm5-controlplane-nvme-unatten
 file is `cfg/talos/nodes/lab-ctrl-1.yaml`, and step 2 must report `nvme0n1` as the system disk. Do not add
 `patch-ephemeral-nvme.yaml` (already on the NVMe) or `patch-longhorn-nvme.yaml` (that is for the 1 TB NVMe workers).
 
+**If it joined on the eMMC** (check `talosctl get systemdisk` and `get volumestatus`: `STATE` and `EPHEMERAL` must be on
+`nvme0n1`), the image is on both disks and Talos picked the eMMC. Redo it over the API, with no reflash, provided the NVMe
+holds an identical image (`discoveredvolumes` shows its `BOOT` as `xfs`):
+
+```
+talosctl -e <other-cp-ip> -n <node-ip> reset --graceful --wipe-mode system-disk --reboot
+kubectl delete node <name>
+```
+
+`--wipe-mode system-disk` blanks the whole eMMC, image included (not `--system-labels-to-wipe`, which keeps it). The
+stale Node object is deleted because it would come back cordoned. When `systemdisk --insecure` reports `nvme0n1`, apply the
+same config again. Do not wipe the NVMe instead: on a build without the UUID patch a blank NVMe numbered `hd0` stops the
+node at `grub>`.
+
 **etcd member count.** With `lab-node-1`, `lab-ctrl-2` and `lab-ctrl-3` already in, `lab-ctrl-1` makes four members. An even
 count tolerates no more failures than the odd count below it (three of four must be up, so one loss is still the limit) and
 needs a larger quorum, so four is only worth keeping while `lab-node-1` is on its way out of the control plane.
 
-### Phase 2: move a node to the NVMe (planned, not yet done)
+### Phase 2: move a node from the eMMC to the NVMe
 
-One node at a time, with the other two etcd members healthy: remove it from etcd and the cluster
-(`talosctl reset --graceful`, or `talosctl etcd leave` then `kubectl delete node`), flash the NVMe with a #11 build over
-`rpiboot`, zero the eMMC, fit the NVMe if it is not already, boot, apply the same config with `install.disk` set to
-`/dev/nvme0n1`, and check `talosctl get systemdisk` reports `nvme0n1` before the next node. Untested here.
+Worked out on `lab-ctrl-1` (it joined on the eMMC with the image on both disks, and was moved over the API with no reflash of
+the eMMC). One node at a time, with the other etcd members healthy and `kubectl get nodes` all `Ready`:
+
+1. **Put the image on the NVMe first, on your Mac** (in a known-good enclosure, drive flat and screwed down), and fit it. Do
+   not fit a blank NVMe: on a build without the UUID patch it can be numbered `hd0` and stop the node at `grub>`.
+2. `talosctl -e <other-cp-ip> -n <node-ip> reset --graceful --wipe-mode system-disk --reboot`. The node leaves etcd, wipes the
+   eMMC completely, and reboots onto the NVMe.
+3. `kubectl delete node <name>`, then check `talosctl get systemdisk --insecure -n <node-ip>` reports `nvme0n1`.
+4. Apply the node's config with the NVMe install patch (`patch-cm5-controlplane-nvme-unattended.yaml`). Check `STATE` and
+   `EPHEMERAL` are on `nvme0n1` (`talosctl get volumestatus`) before starting the next node.
+
+Not yet done for `lab-ctrl-2` or `lab-ctrl-3`: neither has an NVMe fitted (see [HARDWARE](HARDWARE.md)).
 
 ## Install CNI
 
