@@ -13,6 +13,37 @@ tags:
 
 ## 2026-12-03
 
+* **VIP failover test: rebooting the holder moved `192.168.6.6` to another
+  control plane with no failed probe.** `lab-ctrl-2` held the VIP (confirmed with
+  `talosctl get addresses`), so it was cordoned, drained and rebooted through
+  `lab-ctrl-3`'s endpoint, with a probe running from a Mac (a `curl` of
+  `https://192.168.6.6:6443/livez` every 2 seconds, plus the apiserver certificate,
+  which names the serving node as `DNS:lab-ctrl-N`). The drain evicted 23 pods
+  cleanly and nothing blocked on a Longhorn disruption budget. The VIP moved from
+  `lab-ctrl-2` to `lab-ctrl-3` between 21:00:51 and 21:00:53, as the node began
+  shutting down and before it became unavailable, and **no probe failed**, so any
+  outage was under about 2 seconds. After the reboot all four etcd members were
+  present, nothing was a learner, exactly one node held the VIP (`lab-ctrl-3`, no
+  failback) and `lab-ctrl-2` was `Ready` again. `kubectl` through
+  `k8s.lab.taku.ie` worked while the cluster drained.
+  - **What it did not test:** a hard power loss, where the holder gets no chance to
+    hand the VIP over; that is where a real failover time would show. Each probe
+    opens a new connection, so a long-lived watch through the VIP would have had to
+    reconnect. The Headlamp and Argo CD logins after this reboot were not checked
+    (they were fine after the earlier rollout). Whether any Longhorn volume was
+    attached to `lab-ctrl-2` was not recorded, though the drain did not block.
+  - **Things this turned up:** the Mac that ran the probe is not on the lab's
+    layer-2 segment, so `arp` showed no entry for the VIP and could not identify
+    the holder, which is why the probe reads the certificate instead.
+    `lab-ctrl-2` carried a large share of the cluster (the ARC controller and its
+    three runner listeners, both `onepassword-connect` replicas, Longhorn's
+    manager, instance-manager and CSI sidecars, cert-manager, the Cloudflare tunnel,
+    the Tinkerbell oauth2-proxy, the Headlamp Tailscale proxy, `mcp-jetkvm`, VPA),
+    so a bare reboot would have dropped all of it for minutes; drain first. A stale
+    `Error` VPA updater pod on `lab-node-4` was deleted (two other replicas were
+    running), and `lab-node-4` appears to have restarted again about three hours
+    earlier, for a reason that was not found.
+
 * **ESPHome remote-build servers are now reachable on port 6055 through the
   `lab` Gateway.** `esphome-builder-ha-N.lab.taku.ie` didn't work as a build
   server from Home Assistant. Root cause: ESPHome's pairing UI dials the hostname
