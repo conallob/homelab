@@ -258,6 +258,66 @@ for n in <all node ips>; do echo "== $n"; talosctl -e $n -n $n get machineconfig
    `talosctl kubeconfig --force` and check `kubectl --server=https://k8s.lab.taku.ie:6443 get nodes` (that also proves the DNS name
    and the SAN). Keep the talosconfig endpoints as node IPs, never the VIP.
 
+## Retire lab-node-1 from the control plane
+
+`lab-node-1` (the CM4) leaves the control plane and is reinstalled as a worker, leaving `lab-ctrl-1..3` as the control planes.
+**Planned, not yet done.** Do the gates first; the reset is the point of no return for its etcd membership.
+
+**Gates (all must hold):**
+1. The vault's `worker.yaml` carries the endpoint `https://192.168.6.6:6443` (see Kubernetes API VIP, step 5). If it still has
+   `192.168.6.101`, the reinstalled node would try to join through itself.
+2. `kubectl get nodes` all `Ready`, `etcd members` shows four members with none a learner, and the three CM5s are healthy
+   (this leaves three, so none may be down while `lab-node-1` leaves).
+3. No `TalosUpgrade` run in progress (`kubectl get talosupgrade cluster`): `tuppr` selects nodes by role.
+4. Note the system disk first (`talosctl -e <cp-ip> -n 192.168.6.101 get systemdisk`; `get volumestatus | grep -E
+   'EPHEMERAL|STATE|META'`). A reset that keeps the image (below) works for either disk.
+
+**Cost to expect:** smee and Tinkerbell are pinned to `lab-node-1` by `nodeSelector` (`apps/tinkerbell`), so PXE is down from the
+drain until the node is back as a worker and uncordoned; `kube-vip` (Tinkerbell's) and the per-node DaemonSets restart.
+
+1. **Cordon, then drain** (a pinned pod stays `Pending` until the node returns):
+```
+kubectl cordon lab-node-1
+kubectl drain lab-node-1 --ignore-daemonsets --delete-emptydir-data --timeout=5m
+```
+2. **If it is the etcd leader, hand it over first** (`talosctl -e <cp-ip> -n 192.168.6.101 etcd status` shows the leader):
+```
+talosctl -e 192.168.6.201 -n 192.168.6.101 etcd forfeit-leadership
+```
+3. **Reset it, keeping the image,** so it returns to maintenance mode with no reflash (drains, leaves etcd, wipes `STATE` and
+   `EPHEMERAL`); do not use the default whole-disk wipe, which also removes the image:
+```
+talosctl -e 192.168.6.201 -n 192.168.6.101 reset --graceful --reboot \
+  --system-labels-to-wipe STATE --system-labels-to-wipe EPHEMERAL
+kubectl delete node lab-node-1
+talosctl -e 192.168.6.201 -n 192.168.6.201 etcd members
+```
+   `etcd members` must now list exactly `lab-ctrl-1..3`. Delete the Node object: it would otherwise come back cordoned.
+4. **Build the worker config.** A worker takes the endpoint patch, the kubelet TLS bootstrap and its node file (labels and the
+   explicit hostname), **not** `cilium-patch.yaml`, `patch-talos-api-access.yaml` or `patch-apiserver-*`, which are control-plane
+   only (`KubeProxyConfig` is refused on a worker):
+```
+talosctl machineconfig patch cfg/talos/worker.yaml \
+  --patch @cfg/talos/patch-cluster-endpoint.yaml \
+  --patch @cfg/talos/patch-kubelet-server-tls-bootstrap.yaml \
+  --patch @cfg/talos/nodes/lab-node-1.yaml \
+  -o /tmp/lab-node-1.yaml
+talosctl validate --config /tmp/lab-node-1.yaml --mode metal
+grep -A3 'kind: HostnameConfig' /tmp/lab-node-1.yaml
+```
+   If the vault `worker.yaml` already has the endpoint, `patch-cluster-endpoint.yaml` is a no-op. Check the `HostnameConfig` says
+   `lab-node-1` before applying.
+5. **Apply, then check:**
+```
+talosctl apply-config --insecure -n 192.168.6.101 -f /tmp/lab-node-1.yaml
+kubectl get nodes
+talosctl -e 192.168.6.201 -n 192.168.6.101 get machineconfig -o yaml | grep -E 'type: |endpoint:'
+```
+   It must register as a worker (no `control-plane` role), `Ready`, with `type: worker` and the VIP endpoint. Then check smee
+   and Tinkerbell reschedule, no pods are left in `Error`, and sign in to Headlamp and Argo CD.
+6. **Afterwards:** drop `192.168.6.101` from your talosconfig endpoints, and update the docs that still describe `lab-node-1` as
+   a control plane (`CLAUDE.md` says "1 control plane + 5 workers", and `docs/HARDWARE.md`).
+
 ## Install CNI
 
 Install Cilium via Helm per https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium, without `kube-proxy` and with `gateway-api`.
