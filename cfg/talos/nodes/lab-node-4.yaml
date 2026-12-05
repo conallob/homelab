@@ -8,3 +8,8 @@ labels:
   lab.taku.ie/nvme: none
   lab.taku.ie/baseboard: computeblade-basic
   lab.taku.ie/baseboard-manufacturer: uptime-labs
+  # Out-of-band connectivity (see docs/HARDWARE.md "Node Labels"): the
+  # planned 8-port UART console server isn't built yet, so uart-console is
+  # "false" on every node for now; this node has no JetKVM attached either.
+  lab.taku.ie/uart-console: "false"
+  lab.taku.ie/kvm-hostname: none

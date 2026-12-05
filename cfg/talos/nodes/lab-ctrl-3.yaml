@@ -8,6 +8,12 @@ labels:
   lab.taku.ie/nvme: 128gb
   lab.taku.ie/baseboard: cm4-io-base-b
   lab.taku.ie/baseboard-manufacturer: waveshare
+  # Out-of-band connectivity (see docs/HARDWARE.md "Node Labels"): the
+  # planned 8-port UART console server isn't built yet, so uart-console is
+  # "false" on every node for now. kvm-hostname is "none" unless a JetKVM
+  # device is attached (see "IP KVM (JetKVM)").
+  lab.taku.ie/uart-console: "false"
+  lab.taku.ie/kvm-hostname: jetkvm-homelab-ctrl-3
 ---
 apiVersion: v1alpha1
 kind: HostnameConfig
