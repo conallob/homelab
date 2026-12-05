@@ -25,6 +25,25 @@ tags:
   `docs/HARDWARE.md` ("IP KVM (JetKVM)") -- `jetkvm-homelab-ctrl-1/2/3` for
   `lab-node-1`/`lab-ctrl-2`/`lab-ctrl-3`, `none` everywhere else.
 
+## 2026-12-04
+
+* **Cloudprober now shows which control plane holds the API VIP
+  ([conallob/homelab-apps#118](https://github.com/conallob/homelab-apps/pull/118)).**
+  This replaces the ad-hoc `openssl s_client` loop used in the 2026-12-03 failover
+  test. Cloudprober's HTTP probe does TLS itself, so the `openssl` binary isn't
+  needed (the cloudprober image doesn't ship it anyway). There is one probe per
+  control plane, every 10s, each doing `GET https://192.168.6.6:6443/livez` with
+  `tls_config.server_name` set to that node's name and the CA from the
+  `kube-root-ca.crt` ConfigMap (mounted at `/etc/k8s-ca`). Each apiserver's
+  certificate names only its own node (`DNS:lab-ctrl-N`), so only the VIP holder
+  passes verification for its name. Each probe carries a `holder` label.
+  `count(rate(success{probe=~"k8s_api_vip_holder_.*"}[1m]) > 0) == 1`
+  is true while exactly one control plane holds the VIP; 0 means the VIP is
+  unheld and more than 1 means a split. The probes are
+  generated from a `$cpNodes` list in `cloudprober.cfg`, so adding or removing a
+  control plane is a one-line change there. Tested by building cloudprober
+  v0.14.7 from source and running `--configtest` and `--dumpconfig`.
+
 ## 2026-12-03
 
 * **VIP failover test: rebooting the holder moved `192.168.6.6` to another
