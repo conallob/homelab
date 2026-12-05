@@ -11,6 +11,20 @@ tags:
 ---
 # Changelog
 
+## 2026-12-05
+
+* Added two out-of-band connectivity labels to every node's hardware-flavour
+  set in `cfg/talos/nodes/<node>.yaml`: `lab.taku.ie/uart-console` (`true`/
+  `false`) and `lab.taku.ie/kvm-hostname` (a JetKVM device name, or `none`).
+  Both follow the existing `nvme: none` convention -- always set, rather than
+  omitted when absent, so `kubectl get nodes -l lab.taku.ie/kvm-hostname!=none`
+  works the same way `-l lab.taku.ie/nvme!=none` already does.
+  `uart-console` is `false` on every node for now: the planned 8-port UART
+  console server (`docs/SOFTWARE.md` "Console Server") isn't built yet.
+  `kvm-hostname` mirrors the existing JetKVM device table in
+  `docs/HARDWARE.md` ("IP KVM (JetKVM)") -- `jetkvm-homelab-ctrl-1/2/3` for
+  `lab-node-1`/`lab-ctrl-2`/`lab-ctrl-3`, `none` everywhere else.
+
 ## 2026-12-03
 
 * **VIP failover test: rebooting the holder moved `192.168.6.6` to another

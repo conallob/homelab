@@ -75,17 +75,21 @@ All nodes are named `lab-{{role}}-N`, where `{{role}}` is `ctrl` or `node` and N
 
 Each node carries hardware-flavour labels under the `lab.taku.ie/` prefix, set by its patch in `cfg/talos/nodes/<node>.yaml` and applied with `talosctl -n <ip> patch mc --patch @cfg/talos/nodes/<node>.yaml` (no reboot needed). Select by flavour, e.g. `kubectl get nodes -l lab.taku.ie/nvme!=none`.
 
-| **Node**   | `soc` | `ram` | `emmc` | `nvme` | `baseboard`          | `baseboard-manufacturer` |
-|------------|-------|-------|--------|--------|----------------------|--------------------------|
-| lab-node-1 | `cm4` | `8gb` | `32gb` | `128gb`| `computeblade-dev`   | `uptime-labs`            |
-| lab-node-2 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            |
-| lab-node-3 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            |
-| lab-node-4 | `cm4` | `8gb` | `32gb` | `none` | `computeblade-basic` | `uptime-labs`            |
-| lab-ctrl-1 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              |
-| lab-ctrl-2 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              |
-| lab-ctrl-3 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              |
+| **Node**   | `soc` | `ram` | `emmc` | `nvme` | `baseboard`          | `baseboard-manufacturer` | `uart-console` | `kvm-hostname`            |
+|------------|-------|-------|--------|--------|----------------------|--------------------------|----------------|---------------------------|
+| lab-node-1 | `cm4` | `8gb` | `32gb` | `128gb`| `computeblade-dev`   | `uptime-labs`            | `false`        | `jetkvm-homelab-ctrl-1`   |
+| lab-node-2 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    |
+| lab-node-3 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    |
+| lab-node-4 | `cm4` | `8gb` | `32gb` | `none` | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    |
+| lab-ctrl-1 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              | `false`        | `none`                    |
+| lab-ctrl-2 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              | `false`        | `jetkvm-homelab-ctrl-2`   |
+| lab-ctrl-3 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              | `false`        | `jetkvm-homelab-ctrl-3`   |
 
-Values are measured from each node (`talosctl get disks`, `memorymodules`).
+Values are measured from each node (`talosctl get disks`, `memorymodules`), except `uart-console` and `kvm-hostname`,
+which track out-of-band connectivity: `uart-console` is `false` everywhere until the planned 8-port UART console
+server (see [SOFTWARE.md](SOFTWARE.md) "Console Server") is actually built, and `kvm-hostname` is `none` unless a
+JetKVM device is attached (see "IP KVM (JetKVM)" below) -- select with
+`kubectl get nodes -l lab.taku.ie/kvm-hostname!=none`.
 
 `lab-ctrl-1` runs from its NVMe. `lab-ctrl-2` and `lab-ctrl-3` currently have **no NVMe fitted** and run from their eMMC, though
 both files still say `nvme: 128gb`: `lab-ctrl-2`'s drive was pulled (the image on both disks was a trap), and `lab-ctrl-3`'s
@@ -107,6 +111,8 @@ replacement means following Phase 2 in [BOOTSTRAPPING](BOOTSTRAPPING.md), not dr
 The JetKVM device names don't follow the `lab-<role>-N` node-naming convention above — they were numbered independently of which node they ended up attached to, so `jetkvm-homelab-ctrl-1` is attached to `lab-node-1`, not a `lab-ctrl-*` node. JetKVM also supports UART passthrough, but that isn't wired up/working on any of these three yet — HDMI and USB only for now.
 
 All three are also exposed as one MCP server, [mcp-jetkvm](https://github.com/conallob/mcp-jetkvm), at https://mcp-jetkvm.lab.taku.ie/mcp (`apps/mcp-jetkvm` in [homelab-apps](https://github.com/conallob/homelab-apps)); its device IDs are `homelab-ctrl-1`..`3`. Keep that app's `devices:` in step with this table.
+
+Each node's `lab.taku.ie/kvm-hostname` label (see "Node Labels" above) mirrors this table's **JetKVM device** column, `none` for every node not listed here -- keep both in step if a JetKVM is ever moved or added.
 
 ## Previous Deployment Details
 
