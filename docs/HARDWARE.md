@@ -77,11 +77,11 @@ Each node carries hardware-flavour labels under the `lab.taku.ie/` prefix, set b
 
 | **Node**   | `soc` | `ram` | `emmc` | `nvme` | `baseboard`          | `baseboard-manufacturer` | `uart-console` | `kvm-hostname`            |
 |------------|-------|-------|--------|--------|----------------------|--------------------------|----------------|---------------------------|
-| lab-node-1 | `cm4` | `8gb` | `32gb` | `128gb`| `computeblade-dev`   | `uptime-labs`            | `false`        | `jetkvm-homelab-ctrl-1`   |
+| lab-node-1 | `cm4` | `8gb` | `32gb` | `128gb`| `computeblade-dev`   | `uptime-labs`            | `false`        | `none`                    |
 | lab-node-2 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    |
 | lab-node-3 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    |
 | lab-node-4 | `cm4` | `8gb` | `32gb` | `none` | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    |
-| lab-ctrl-1 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              | `false`        | `none`                    |
+| lab-ctrl-1 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              | `false`        | `jetkvm-homelab-ctrl-1`   |
 | lab-ctrl-2 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              | `false`        | `jetkvm-homelab-ctrl-2`   |
 | lab-ctrl-3 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              | `false`        | `jetkvm-homelab-ctrl-3`   |
 
@@ -104,11 +104,11 @@ replacement means following Phase 2 in [BOOTSTRAPPING](BOOTSTRAPPING.md), not dr
 
 | **Node**   | **JetKVM device**         | **HDMI** | **USB** | **UART** |
 |------------|----------------------------|----------|---------|----------|
-| lab-node-1 | `jetkvm-homelab-ctrl-1`    | ✅       | ✅      | ❌ not yet |
+| lab-ctrl-1 | `jetkvm-homelab-ctrl-1`    | ✅       | ✅      | ❌ not yet |
 | lab-ctrl-2 | `jetkvm-homelab-ctrl-2`    | ✅       | ✅      | ❌ not yet |
 | lab-ctrl-3 | `jetkvm-homelab-ctrl-3`    | ✅       | ✅      | ❌ not yet |
 
-The JetKVM device names don't follow the `lab-<role>-N` node-naming convention above — they were numbered independently of which node they ended up attached to, so `jetkvm-homelab-ctrl-1` is attached to `lab-node-1`, not a `lab-ctrl-*` node. JetKVM also supports UART passthrough, but that isn't wired up/working on any of these three yet — HDMI and USB only for now.
+The JetKVM device names don't follow the `lab-<role>-N` node-naming convention above — they were numbered independently of which node they ended up attached to. `jetkvm-homelab-ctrl-1` originally ran on `lab-node-1`; it has since moved to `lab-ctrl-1`. JetKVM also supports UART passthrough, but that isn't wired up/working on any of these three yet — HDMI and USB only for now.
 
 All three are also exposed as one MCP server, [mcp-jetkvm](https://github.com/conallob/mcp-jetkvm), at https://mcp-jetkvm.lab.taku.ie/mcp (`apps/mcp-jetkvm` in [homelab-apps](https://github.com/conallob/homelab-apps)); its device IDs are `homelab-ctrl-1`..`3`. Keep that app's `devices:` in step with this table.
 

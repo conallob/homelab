@@ -11,6 +11,26 @@ tags:
 ---
 # Changelog
 
+## 2026-12-10
+
+* Confirmed Radar's MCP server (`apps/radar` in
+  [homelab-apps](https://github.com/conallob/homelab-apps), see the
+  2026-12-05 entry below) actually works end-to-end from a Claude Code
+  session: `list_namespaces`/`get_dashboard` returned live, current
+  cluster state (7 nodes, 177 pods, Helm releases, the cluster's
+  Argo-synced issues list) on the first call, and the exposed tool
+  catalog contains only read-style tools (`get_*`, `list_*`, `issues`,
+  `diagnose`, `search`, `query_prometheus`, `top_resources`, ...) -- no
+  write/apply/delete/exec tool is present anywhere, confirming
+  `--mcp-read-only` does what it's supposed to. Used it to root-cause a
+  PDB question (Longhorn's per-node `instance-manager-<hash>` PDBs have
+  `disruptionsAllowed: 0` by construction -- 1 expected pod + minAvailable
+  1 -- not a misconfiguration, but it does mean every node's drain,
+  including future `tuppr` Talos upgrades, will stall on it unless
+  handled via Longhorn's own Node Drain Policy or a manual cordon +
+  replica migration first) without needing to relay `kubectl`/`talosctl`
+  output by hand.
+
 ## 2026-12-05
 
 * Added two out-of-band connectivity labels to every node's hardware-flavour
