@@ -11,6 +11,55 @@ tags:
 ---
 # Changelog
 
+## 2026-12-10
+
+* Confirmed Radar's MCP server (`apps/radar` in
+  [homelab-apps](https://github.com/conallob/homelab-apps), see the
+  2026-12-05 entry below) actually works end-to-end from a Claude Code
+  session: `list_namespaces`/`get_dashboard` returned live, current
+  cluster state (7 nodes, 177 pods, Helm releases, the cluster's
+  Argo-synced issues list) on the first call, and the exposed tool
+  catalog contains only read-style tools (`get_*`, `list_*`, `issues`,
+  `diagnose`, `search`, `query_prometheus`, `top_resources`, ...) -- no
+  write/apply/delete/exec tool is present anywhere, confirming
+  `--mcp-read-only` does what it's supposed to. Used it to root-cause a
+  PDB question (Longhorn's per-node `instance-manager-<hash>` PDBs have
+  `disruptionsAllowed: 0` by construction -- 1 expected pod + minAvailable
+  1 -- not a misconfiguration, but it does mean every node's drain,
+  including future `tuppr` Talos upgrades, will stall on it unless
+  handled via Longhorn's own Node Drain Policy or a manual cordon +
+  replica migration first) without needing to relay `kubectl`/`talosctl`
+  output by hand.
+
+* Dug into the 9 Argo CD Applications reported `OutOfSync`, using Radar's
+  `diagnose` tool on each `Application` resource. Two distinct root
+  causes, not one:
+  - **`radar` itself**: a `ComparisonError` (manifest generation failure,
+    not drift) -- `apps/radar`'s `Chart.lock` is out of sync with its
+    `Chart.yaml` in [homelab-apps](https://github.com/conallob/homelab-apps);
+    needs `helm dependency update` re-run and the regenerated lock file
+    committed.
+  - **The other 8** (`cloudprober`, `esphome-device-builder`, `headlamp`,
+    `lab-gateway`, `longhorn`, `mcp-jetkvm`, `tinkerbell`, `tuppr`): every
+    one is stuck in a self-heal loop (`autoHealAttemptsCount` in the
+    50s+) on its `HTTPRoute` resource specifically, not any other
+    resource -- Argo syncs it cleanly, it drifts again immediately, forever.
+    Each app's `ignoreDifferences` only covers the HTTPRoute's `/status`
+    field; something (almost certainly the Gateway API controller
+    defaulting/rewriting a `spec` field Argo wasn't told to ignore) is
+    mutating the HTTPRoute's spec after every apply. This is systemic --
+    it'll recur on any app with an `HTTPRoute`, not specific to these 8 --
+    so the fix belongs in `lib/rollout` or wherever HTTPRoutes are
+    templated, as an added `ignoreDifferences` entry for whichever spec
+    field is actually drifting, not per-app.
+
+* Removed `headlamp` ([homelab-apps#129](https://github.com/conallob/homelab-apps/pull/129)):
+  its cluster read/manage web UI is now redundant with `apps/radar`,
+  which covers the same job (a web dashboard) plus gives Claude Code
+  direct, read-only MCP access that Headlamp never did. Dropping the
+  `apps/headlamp` directory is enough for Argo CD to prune it on the next
+  sync (apps are discovered by directory glob, not an explicit list).
+
 ## 2026-12-05
 
 * Added two out-of-band connectivity labels to every node's hardware-flavour
