@@ -11,6 +11,29 @@ tags:
 ---
 # Changelog
 
+## 2026-12-11
+
+* Moved smee/Tinkerbell's node pin from `lab-node-1` to `lab-ctrl-2`
+  ([homelab-apps#131](https://github.com/conallob/homelab-apps/pull/131)):
+  smee's DHCP proxy needs a macvlan listener on the same physical L2
+  segment as the CM4 lab nodes, and `lab-ctrl-2` is on the same Shack
+  Switch (`apps/unifi-power-controller`'s port map) as those nodes, so it
+  qualifies. Done ahead of "Retire lab-node-1 from the control plane"
+  (`docs/BOOTSTRAPPING.md`) specifically to remove that runbook's PXE-down
+  cost during the drain -- checked every other app for a `lab-node-1`
+  `nodeSelector`/`nodeName` pin first and found none; the other
+  `lab-node-1` references in this repo and homelab-apps are either data
+  about the node itself (Tinkerbell `Hardware`/`Machine` objects, the PDU
+  port map) or unrelated to pod scheduling (the CSR-approver's node-name
+  regex, the Kubernetes API VIP migration).
+  - Switched the pin itself from a literal `kubernetes.io/hostname` to a
+    new `lab.taku.ie/tinkerbell-smee` hardware-flavour label (`"true"` on
+    exactly one node, `"false"` everywhere else, same convention as
+    `uart-console`/`kvm-hostname` -- see `docs/HARDWARE.md` "Node
+    Labels"), set in each node's `cfg/talos/nodes/<node>.yaml` patch. The
+    chart's `nodeSelector` now targets the label, not a hostname, so the
+    next move is a label flip here, not a homelab-apps PR.
+
 ## 2026-12-10
 
 * Confirmed Radar's MCP server (`apps/radar` in

@@ -272,8 +272,9 @@ for n in <all node ips>; do echo "== $n"; talosctl -e $n -n $n get machineconfig
 4. Note the system disk first (`talosctl -e <cp-ip> -n 192.168.6.101 get systemdisk`; `get volumestatus | grep -E
    'EPHEMERAL|STATE|META'`). A reset that keeps the image (below) works for either disk.
 
-**Cost to expect:** smee and Tinkerbell are pinned to `lab-node-1` by `nodeSelector` (`apps/tinkerbell`), so PXE is down from the
-drain until the node is back as a worker and uncordoned; `kube-vip` (Tinkerbell's) and the per-node DaemonSets restart.
+**Cost to expect:** smee and Tinkerbell were pinned to `lab-node-1` by `nodeSelector` (`apps/tinkerbell`) and have since moved to
+`lab-ctrl-2` (same Shack Switch L2 segment) ahead of this retirement, so the drain no longer takes PXE down; `kube-vip`
+(Tinkerbell's) and the per-node DaemonSets still restart.
 
 1. **Cordon, then drain** (a pinned pod stays `Pending` until the node returns):
 ```

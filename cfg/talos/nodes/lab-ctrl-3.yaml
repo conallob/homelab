@@ -14,6 +14,11 @@ labels:
   # device is attached (see "IP KVM (JetKVM)").
   lab.taku.ie/uart-console: "false"
   lab.taku.ie/kvm-hostname: jetkvm-homelab-ctrl-3
+  # Which node smee's DHCP/PXE responder (apps/tinkerbell in homelab-apps)
+  # is pinned to -- see lab-ctrl-2.yaml, which currently holds "true".
+  # Not this node: it's on the Workshop Switch, a different L2 segment
+  # from the CM4 lab nodes smee's macvlan listener needs to reach.
+  lab.taku.ie/tinkerbell-smee: "false"
 ---
 apiVersion: v1alpha1
 kind: HostnameConfig
