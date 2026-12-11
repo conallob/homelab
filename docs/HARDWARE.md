@@ -77,7 +77,7 @@ Each node carries hardware-flavour labels under the `lab.taku.ie/` prefix, set b
 
 | **Node**   | `soc` | `ram` | `emmc` | `nvme` | `baseboard`          | `baseboard-manufacturer` | `uart-console` | `kvm-hostname`            | `tinkerbell-smee` |
 |------------|-------|-------|--------|--------|----------------------|--------------------------|----------------|---------------------------|--------------------|
-| lab-node-1 | `cm4` | `8gb` | `32gb` | `128gb`| `computeblade-dev`   | `uptime-labs`            | `false`        | `none`                    | `false`            |
+| lab-node-1 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-dev`   | `uptime-labs`            | `false`        | `none`                    | `false`            |
 | lab-node-2 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    | `false`            |
 | lab-node-3 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    | `false`            |
 | lab-node-4 | `cm4` | `8gb` | `32gb` | `none` | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    | `false`            |
