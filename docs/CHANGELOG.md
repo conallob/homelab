@@ -13,6 +13,49 @@ tags:
 
 ## 2026-12-11
 
+* **agentgateway as a Home Assistant add-on, to front the JetKVM MCP servers
+  ([conallob/hassio-addons#48](https://github.com/conallob/hassio-addons/pull/48)).**
+  JetKVM 0.5.12 ships a native MCP server on each device (`POST /api/mcp`,
+  per-device `jk_` bearer tokens with a role), which made the custom
+  [conallob/mcp-jetkvm](https://github.com/conallob/mcp-jetkvm) deployment
+  redundant apart from multi-device aggregation. The replacement is one gateway
+  that federates the three devices (tools prefixed `ctrl-1_...`), injects each
+  device's token itself, and hides `shell`, `call_method` and `list_methods`
+  (`shell` is a root shell on the device).
+  - Decision, with a tradeoff: it runs on Home Assistant, not in the cluster. The
+    JetKVMs are the out-of-band console for recovering the cluster, so a gateway
+    that needs the cluster (and its tunnel) up would be unavailable exactly when
+    it is needed. The cost is a thinner platform: HA is the more dependable home
+    for MCP servers, the cluster for experimental ones.
+  - Decision: agentgateway over the alternatives I looked at. A single Rust
+    binary, about 54 MB resident when idle in a spike, and its config has a
+    published JSON Schema that rejects unknown fields. IBM's ContextForge was
+    847 MB at idle in a third-party comparison. Auth is Cloudflare Access (a
+    gateway-wide `jwtAuth` policy built from the team hostname and AUD tag, as the
+    Obsidian add-on does) rather than the Dex-plus-DCR plan from earlier; the
+    existing Access application already has managed OAuth with dynamic client
+    registration for claude.ai's callback.
+  - Real bug: PR builds in `hassio-addons` never built anything. The discover
+    step diffed against `github.event.before`, which is empty on `pull_request`
+    events, so `git diff --name-only <sha>` compared the merge commit with the
+    working tree, printed nothing and succeeded; the `||` fallback never ran and
+    the build matrix was skipped. Every earlier add-on PR was unbuilt in CI. Fixed
+    by diffing against the PR's base commit.
+  - Real bug: with no `SESSION_KEY`, agentgateway writes a generated session key
+    into the config file it was given. The add-on supplies its own persistent key,
+    so the user's config is never modified.
+  - Real bug: the gateway exits with `Address family not supported by protocol`
+    on a network without IPv6, which is what Home Assistant's containers have.
+    The add-on sets `IPV6_ENABLED=false`.
+  - Trap worth remembering: a policy targeting a gateway that doesn't exist
+    passes `--validate-only` and protects nothing. The add-on therefore refuses a
+    config with its own top-level `gateways:` or `policies:` when the Cloudflare
+    options are set.
+  - Not done yet: the add-on has not run on the Home Assistant host, real
+    Cloudflare Access tokens are untested (only self-signed tokens and a local
+    JWKS), and `apps/mcp-jetkvm` and the `mcp-jetkvm` repo are still in place
+    until the replacement works.
+
 * Moved smee/Tinkerbell's node pin from `lab-node-1` to `lab-ctrl-2`
   ([homelab-apps#131](https://github.com/conallob/homelab-apps/pull/131)):
   smee's DHCP proxy needs a macvlan listener on the same physical L2
