@@ -13,6 +13,32 @@ tags:
 
 ## 2026-12-11
 
+* **`lab-node-1` retired from the control plane and reinstalled as a worker, with a 1 TB NVMe for Longhorn
+  ([conallob/homelab#47](https://github.com/conallob/homelab/pull/47), [#48](https://github.com/conallob/homelab/pull/48)).**
+  The runbook in `docs/BOOTSTRAPPING.md` worked as written for the retirement: drain, `etcd forfeit-leadership` (it was the
+  leader, raft term 18 to 19, now `lab-ctrl-1`), then `reset --graceful --reboot` with `--system-labels-to-wipe STATE
+  --system-labels-to-wipe EPHEMERAL`. `etcd members` then listed exactly `lab-ctrl-1..3` and the node came back in maintenance mode
+  on its surviving eMMC image, with no reflash. Before the reinstall the 128 GB NVMe was swapped for a 1 TB one (the 128 GB drive
+  moves to a CM5 later). Three things went wrong on the reinstall, all in the volume layout:
+  * **`EPHEMERAL` on a 1 TB NVMe takes the whole disk.** `patch-ephemeral-nvme.yaml` sets only `minSize`, and Talos
+    provisions `EPHEMERAL` with `grow` on by default (`system_volumes.go`), so it was a single 1.0 TB partition and the
+    `longhorn` `UserVolumeConfig` (minSize 100GiB) had no free space left. My first diagnosis here was backwards: I blamed the
+    `longhorn` volume for taking the disk. The fix is `patch-ephemeral-nvme-capped.yaml` (`maxSize: 100GiB`) for any node whose NVMe also
+    carries Longhorn, with `patch-longhorn-nvme.yaml` added second by `patch mc` once `EPHEMERAL` is ready. A partition cannot be shrunk,
+    so it took a second reset. On the node: `EPHEMERAL` 107 GB on `nvme0n1p1`, `u-longhorn` 893 GB on `nvme0n1p2`.
+  * **A leftover `EPHEMERAL`-labelled partition on the eMMC would have been reused.** Reading the Talos source, the `EPHEMERAL` volume
+    locates its partition by label alone, on any disk (`labelVolumeMatch`); the `diskSelector` only applies when creating one, and a
+    label-limited reset wipes a partition but keeps it. I did not observe this happen (the partition was gone by the time of the
+    final apply), so treat it as source reading, not a measured result.
+  * **Applying a build made before merging the node-file change.** The first apply used a config without `nvme: 1tb` and the Longhorn
+    marker label, which left the node past maintenance mode, where `--insecure` is refused with `tls: certificate required`. Labels alone
+    can be fixed with `patch mc` and no reset.
+  The Longhorn volume ID is `u-longhorn`, not `longhorn`, so the `get volumestatus longhorn` check in `patch-longhorn-nvme.yaml`
+  could never have matched; the comment is fixed. **Not verified:** how `lab-node-2` and `lab-node-3` are laid out, since
+  `patch-longhorn-nvme.yaml` said they used the uncapped patch together with it. `META` was also on the NVMe while the eMMC held the
+  system disk, the duplicate-image situation from `lab-ctrl-1`; the retirement was unaffected. Still open: the vault's
+  `controlplane.yaml` and `worker.yaml` need the VIP endpoint, and the talosconfig still lists `192.168.6.101`.
+
 * **agentgateway as a Home Assistant add-on, to front the JetKVM MCP servers
   ([conallob/hassio-addons#48](https://github.com/conallob/hassio-addons/pull/48)).**
   JetKVM 0.5.12 ships a native MCP server on each device (`POST /api/mcp`,

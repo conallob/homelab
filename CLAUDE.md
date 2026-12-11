@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository Overview
 
-Bare-metal Kubernetes homelab running **Talos Linux** on **Raspberry Pi Compute Module 4** (CM4) hardware. Six nodes: 1 control plane + 5 workers, all on ARM64.
+Bare-metal Kubernetes homelab running **Talos Linux** on Raspberry Pi Compute Modules. Seven nodes, all ARM64: 3 control planes (`lab-ctrl-1..3`, CM5) + 4 workers (`lab-node-1..4`, CM4).
 
 See `cfg/talos/CLAUDE.md` for detailed Talos operational commands and architecture.
 
@@ -70,7 +70,7 @@ kubectl apply -f cfg/talos/cilium-lb.yaml
 | Lab subnet | `192.168.6.0/23` (domain: `lab.taku.ie`) |
 | DHCP range | `192.168.6.100–192.168.6.230` |
 | Talos-managed VIPs (L2, assigned by hand) | `192.168.6.2–192.168.6.99` |
-| Kubernetes API VIP | `192.168.6.6` (`api.lab.taku.ie`, `k8s.lab.taku.ie`), the cluster endpoint on all nodes except `lab-node-1`, which still has `192.168.6.101` and is being retired; see `docs/decisions/004-kubernetes-api-vip.md` |
+| Kubernetes API VIP | `192.168.6.6` (`api.lab.taku.ie`, `k8s.lab.taku.ie`), the cluster endpoint on every node (`lab-node-1` was the old endpoint, `192.168.6.101`, until it was retired from the control plane on 2026-12-11); see `docs/decisions/004-kubernetes-api-vip.md` |
 | Console server / dnsmasq | `192.168.6.254` |
 | lab-gateway (`*.lab.taku.ie`) | `192.168.7.1` |
 | Cloudprober LoadBalancer (HTTP 9313, gRPC 9314) | `192.168.7.2` |

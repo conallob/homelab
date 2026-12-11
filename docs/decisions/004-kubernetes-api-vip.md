@@ -40,3 +40,5 @@ a name, so the cluster does not need DNS to find its own API server; the names a
 * Rolled out on 2026-12-03 (see [BOOTSTRAPPING](../BOOTSTRAPPING.md), Kubernetes API VIP). The certificate names took effect
   without an apiserver restart; changing the endpoint did recreate the control-plane pods on each control plane, which is why both
   phases go one control plane at a time.
+* `lab-node-1` left the control plane and was reinstalled as a worker on 2026-12-11, joining through the VIP, so the old
+  `192.168.6.101` endpoint is gone from the cluster. The vault's `controlplane.yaml` and `worker.yaml` still need the VIP endpoint.
