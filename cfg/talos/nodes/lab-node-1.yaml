@@ -5,7 +5,7 @@ labels:
   lab.taku.ie/soc: cm4
   lab.taku.ie/ram: 8gb
   lab.taku.ie/emmc: 32gb
-  lab.taku.ie/nvme: 128gb
+  lab.taku.ie/nvme: 1tb
   lab.taku.ie/baseboard: computeblade-dev
   lab.taku.ie/baseboard-manufacturer: uptime-labs
   # Out-of-band connectivity (see docs/HARDWARE.md "Node Labels"): the
@@ -19,6 +19,11 @@ labels:
   # holds "true" (moved here from this node ahead of its control-plane
   # retirement; see docs/BOOTSTRAPPING.md).
   lab.taku.ie/tinkerbell-smee: "false"
+  # Longhorn's own required marker label (apps/longhorn's
+  # createDefaultDiskLabeledNodes setting in homelab-apps), tied to this node's
+  # lab.taku.ie/nvme: 1tb above. See cfg/talos/patch-longhorn-nvme.yaml for the
+  # matching disk provisioning.
+  node.longhorn.io/create-default-disk: "true"
 ---
 apiVersion: v1alpha1
 kind: HostnameConfig
