@@ -13,6 +13,10 @@ labels:
   # "false" on every node for now; this node has no JetKVM attached either.
   lab.taku.ie/uart-console: "false"
   lab.taku.ie/kvm-hostname: none
+  # Which node smee's DHCP/PXE responder (apps/tinkerbell in homelab-apps)
+  # is pinned to -- see cfg/talos/nodes/lab-ctrl-2.yaml, which currently
+  # holds "true".
+  lab.taku.ie/tinkerbell-smee: "false"
   # Longhorn's own required marker label (apps/longhorn's
   # createDefaultDiskLabeledNodes setting in homelab-apps) -- tied to this
   # node's lab.taku.ie/nvme: 1tb above, not listed by hostname. See

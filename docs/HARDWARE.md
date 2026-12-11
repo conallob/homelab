@@ -75,21 +75,24 @@ All nodes are named `lab-{{role}}-N`, where `{{role}}` is `ctrl` or `node` and N
 
 Each node carries hardware-flavour labels under the `lab.taku.ie/` prefix, set by its patch in `cfg/talos/nodes/<node>.yaml` and applied with `talosctl -n <ip> patch mc --patch @cfg/talos/nodes/<node>.yaml` (no reboot needed). Select by flavour, e.g. `kubectl get nodes -l lab.taku.ie/nvme!=none`.
 
-| **Node**   | `soc` | `ram` | `emmc` | `nvme` | `baseboard`          | `baseboard-manufacturer` | `uart-console` | `kvm-hostname`            |
-|------------|-------|-------|--------|--------|----------------------|--------------------------|----------------|---------------------------|
-| lab-node-1 | `cm4` | `8gb` | `32gb` | `128gb`| `computeblade-dev`   | `uptime-labs`            | `false`        | `none`                    |
-| lab-node-2 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    |
-| lab-node-3 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    |
-| lab-node-4 | `cm4` | `8gb` | `32gb` | `none` | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    |
-| lab-ctrl-1 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              | `false`        | `jetkvm-homelab-ctrl-1`   |
-| lab-ctrl-2 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              | `false`        | `jetkvm-homelab-ctrl-2`   |
-| lab-ctrl-3 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              | `false`        | `jetkvm-homelab-ctrl-3`   |
+| **Node**   | `soc` | `ram` | `emmc` | `nvme` | `baseboard`          | `baseboard-manufacturer` | `uart-console` | `kvm-hostname`            | `tinkerbell-smee` |
+|------------|-------|-------|--------|--------|----------------------|--------------------------|----------------|---------------------------|--------------------|
+| lab-node-1 | `cm4` | `8gb` | `32gb` | `128gb`| `computeblade-dev`   | `uptime-labs`            | `false`        | `none`                    | `false`            |
+| lab-node-2 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    | `false`            |
+| lab-node-3 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    | `false`            |
+| lab-node-4 | `cm4` | `8gb` | `32gb` | `none` | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    | `false`            |
+| lab-ctrl-1 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              | `false`        | `jetkvm-homelab-ctrl-1`   | `false`            |
+| lab-ctrl-2 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              | `false`        | `jetkvm-homelab-ctrl-2`   | `true`             |
+| lab-ctrl-3 | `cm5` | `16gb` | `64gb` | `128gb`| `cm4-io-base-b`      | `waveshare`              | `false`        | `jetkvm-homelab-ctrl-3`   | `false`            |
 
-Values are measured from each node (`talosctl get disks`, `memorymodules`), except `uart-console` and `kvm-hostname`,
-which track out-of-band connectivity: `uart-console` is `false` everywhere until the planned 8-port UART console
-server (see [SOFTWARE.md](SOFTWARE.md) "Console Server") is actually built, and `kvm-hostname` is `none` unless a
-JetKVM device is attached (see "IP KVM (JetKVM)" below) -- select with
-`kubectl get nodes -l lab.taku.ie/kvm-hostname!=none`.
+Values are measured from each node (`talosctl get disks`, `memorymodules`), except `uart-console`, `kvm-hostname` and
+`tinkerbell-smee`, which track out-of-band connectivity and workload placement rather than hardware: `uart-console` is
+`false` everywhere until the planned 8-port UART console server (see [SOFTWARE.md](SOFTWARE.md) "Console Server") is
+actually built, `kvm-hostname` is `none` unless a JetKVM device is attached (see "IP KVM (JetKVM)" below) -- select with
+`kubectl get nodes -l lab.taku.ie/kvm-hostname!=none` -- and `tinkerbell-smee` is `true` on exactly one node, the one
+`apps/tinkerbell` in [homelab-apps](https://github.com/conallob/homelab-apps) pins smee's DHCP/PXE responder to via
+`nodeSelector: {lab.taku.ie/tinkerbell-smee: "true"}` (it needs a macvlan listener on the CM4 lab nodes' own L2
+segment, the Shack Switch). Moving smee means flipping this label on the old and new node, not editing the chart.
 
 `lab-ctrl-1` runs from its NVMe. `lab-ctrl-2` and `lab-ctrl-3` currently have **no NVMe fitted** and run from their eMMC, though
 both files still say `nvme: 128gb`: `lab-ctrl-2`'s drive was pulled (the image on both disks was a trap), and `lab-ctrl-3`'s

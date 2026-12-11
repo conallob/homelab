@@ -14,6 +14,11 @@ labels:
   # (jetkvm-homelab-ctrl-1 moved to lab-ctrl-1).
   lab.taku.ie/uart-console: "false"
   lab.taku.ie/kvm-hostname: none
+  # Which node smee's DHCP/PXE responder (apps/tinkerbell in homelab-apps)
+  # is pinned to -- see cfg/talos/nodes/lab-ctrl-2.yaml, which currently
+  # holds "true" (moved here from this node ahead of its control-plane
+  # retirement; see docs/BOOTSTRAPPING.md).
+  lab.taku.ie/tinkerbell-smee: "false"
 ---
 apiVersion: v1alpha1
 kind: HostnameConfig
