@@ -34,8 +34,9 @@ tags:
     marker label, which left the node past maintenance mode, where `--insecure` is refused with `tls: certificate required`. Labels alone
     can be fixed with `patch mc` and no reset.
   The Longhorn volume ID is `u-longhorn`, not `longhorn`, so the `get volumestatus longhorn` check in `patch-longhorn-nvme.yaml`
-  could never have matched; the comment is fixed. **Not verified:** how `lab-node-2` and `lab-node-3` are laid out, since
-  `patch-longhorn-nvme.yaml` said they used the uncapped patch together with it. `META` was also on the NVMe while the eMMC held the
+  could never have matched; the comment is fixed. `lab-node-2` and `lab-node-3` were checked afterwards and are healthy, with a different layout: `EPHEMERAL` on the eMMC (29 GB)
+  and `u-longhorn` on the whole 1.0 TB NVMe, both registered in Longhorn at `/var/mnt/longhorn`. So the uncapped
+  patch was never applied to them, and `lab-node-1` is now the only Longhorn node with `EPHEMERAL` on the NVMe. `META` was also on the NVMe while the eMMC held the
   system disk, the duplicate-image situation from `lab-ctrl-1`; the retirement was unaffected. Still open: the vault's
   `controlplane.yaml` and `worker.yaml` need the VIP endpoint, and the talosconfig still lists `192.168.6.101`.
 

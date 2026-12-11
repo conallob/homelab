@@ -1,11 +1,15 @@
-# Dedicates the NVMe's free space (what the EPHEMERAL volume didn't claim: use
-# patch-ephemeral-nvme-capped.yaml, since patch-ephemeral-nvme.yaml has no
-# maxSize and takes the whole disk) to Longhorn's storage. Talos auto-mounts this at
+# Dedicates the NVMe's free space to Longhorn's storage. Talos auto-mounts this at
 # /var/mnt/longhorn and auto-exposes it to the kubelet and to pods' hostPath
 # mounts -- confirmed in siderolabs/talos source
 # (internal/app/machined/pkg/system/services/kubelet.go rbinds the whole
 # /var/mnt tree into the kubelet container already), so no extraMounts patch
 # is needed on top of this one, unlike older Talos+Longhorn guides.
+#
+# Two layouts exist. lab-node-2 and lab-node-3 keep EPHEMERAL on the eMMC (29 GB)
+# and give the whole NVMe to this volume. lab-node-1 puts EPHEMERAL on the NVMe
+# too, capped by patch-ephemeral-nvme-capped.yaml: patch-ephemeral-nvme.yaml has
+# no maxSize and takes the whole disk, leaving nothing for this volume. In that
+# case apply this patch second, once EPHEMERAL is ready.
 #
 # Only apply to nodes with a real 1TB NVMe -- lab-node-2 and lab-node-3
 # (lab.taku.ie/nvme: 1tb, see cfg/talos/nodes/). Those two files also carry
