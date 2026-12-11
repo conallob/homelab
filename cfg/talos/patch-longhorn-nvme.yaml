@@ -1,5 +1,6 @@
-# Dedicates the NVMe's free space (what patch-ephemeral-nvme.yaml's EPHEMERAL
-# volume didn't claim) to Longhorn's storage. Talos auto-mounts this at
+# Dedicates the NVMe's free space (what the EPHEMERAL volume didn't claim: use
+# patch-ephemeral-nvme-capped.yaml, since patch-ephemeral-nvme.yaml has no
+# maxSize and takes the whole disk) to Longhorn's storage. Talos auto-mounts this at
 # /var/mnt/longhorn and auto-exposes it to the kubelet and to pods' hostPath
 # mounts -- confirmed in siderolabs/talos source
 # (internal/app/machined/pkg/system/services/kubelet.go rbinds the whole
@@ -19,7 +20,8 @@
 # touches the existing EPHEMERAL one, so it's safe to apply even if unsure
 # how much free space remains -- it simply fails to provision (no data loss)
 # if there isn't at least minSize free. Check it provisioned with
-# `talosctl -n <ip> get volumestatus longhorn` after applying.
+# `talosctl -n <ip> get volumestatus | grep longhorn` after applying (the volume
+# ID is `u-longhorn`).
 apiVersion: v1alpha1
 kind: UserVolumeConfig
 name: longhorn
