@@ -1,0 +1,12 @@
+# Like patch-ephemeral-nvme.yaml, but EPHEMERAL stops at 100GiB so the rest of the NVMe is free for
+# patch-longhorn-nvme.yaml. Use this one (not patch-ephemeral-nvme.yaml) on a node whose NVMe also holds Longhorn.
+# patch-ephemeral-nvme.yaml has no maxSize and EPHEMERAL grows by default, so it takes the whole disk and the longhorn
+# volume then has no space to provision. A partition can't be shrunk afterwards: it must be dropped and re-provisioned.
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: EPHEMERAL
+provisioning:
+  diskSelector:
+    match: disk.transport == "nvme"
+  minSize: 20GiB
+  maxSize: 100GiB
