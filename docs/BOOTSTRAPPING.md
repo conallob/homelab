@@ -261,7 +261,7 @@ for n in <all node ips>; do echo "== $n"; talosctl -e $n -n $n get machineconfig
 ## Retire lab-node-1 from the control plane
 
 `lab-node-1` (the CM4) leaves the control plane and is reinstalled as a worker, leaving `lab-ctrl-1..3` as the control planes.
-**Planned, not yet done.** Do the gates first; the reset is the point of no return for its etcd membership.
+**Done 2026-12-11** (see the changelog for what went wrong on the way). Do the gates first; the reset is the point of no return for its etcd membership.
 
 **Gates (all must hold):**
 1. The vault's `worker.yaml` carries the endpoint `https://192.168.6.6:6443` (see Kubernetes API VIP, step 5). If it still has
@@ -325,7 +325,7 @@ talosctl -e 192.168.6.201 -n 192.168.6.101 patch mc --patch @cfg/talos/patch-lon
 talosctl -e 192.168.6.201 -n 192.168.6.101 get volumestatus | grep -E 'EPHEMERAL|longhorn'
 ```
 6. **Afterwards:** drop `192.168.6.101` from your talosconfig endpoints, and update the docs that still describe `lab-node-1` as
-   a control plane (`CLAUDE.md` says "1 control plane + 5 workers", and `docs/HARDWARE.md`).
+   a control plane (`CLAUDE.md` and `docs/HARDWARE.md` were updated on 2026-12-11; the talosconfig is yours).
 
 ## Install CNI
 
