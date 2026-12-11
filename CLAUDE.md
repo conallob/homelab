@@ -45,7 +45,7 @@ docs/
 Tinkerbell is Argo CD-managed, not a manual `helm install` from this repo —
 see `apps/tinkerbell` in [homelab-apps](https://github.com/conallob/homelab-apps)
 for its chart, values, `Hardware` objects, and the reasoning behind each
-(`proxy` DHCP mode alongside the Unifi router, smee pinned to `lab-node-1`
+(`proxy` DHCP mode alongside the Unifi router, smee pinned to `lab-ctrl-2`
 for its macvlan listener, the `192.168.7.67` Cilium LB VIP). Node inventory
 (MACs, Unifi-reserved IPs) still lives here in `docs/HARDWARE.md`; update
 both if a reservation or a board swaps blades.
