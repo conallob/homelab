@@ -13,6 +13,93 @@ tags:
 
 ## 2026-12-11
 
+* Put the Home Assistant Kubernetes integration's access under GitOps and
+  narrowed what its token can change
+  ([homelab-apps#132](https://github.com/conallob/homelab-apps/pull/132),
+  [#133](https://github.com/conallob/homelab-apps/pull/133),
+  [#134](https://github.com/conallob/homelab-apps/pull/134)). The token
+  is used only by the Woodlands/Taku Home Assistant (integration 1.18.2);
+  Meadow Close doesn't run the integration. The intent is quick access to
+  the cluster from a phone to *tweak or tune existing workloads*, never to
+  create new ones, and the rules below follow from that.
+  - **Adoption (#132):** `apps/homeassistant` wraps the
+    `homeassistant-kubernetes-rbac` chart (`oci://ghcr.io/tibuntu/charts`),
+    adopting the `ha-k8s-rbac` Helm release that was installed by hand
+    before homelab-apps existed (1.13.6, empty values). The Application is
+    named after the directory, which is also its namespace and Helm
+    release name, so the directory can't be renamed. The SA and token
+    Secret keep their names, so the token wasn't regenerated: after the
+    first sync the Secret was still 47 days old and the rule set matched
+    the old release's 11 rules. The old release record was deleted
+    beforehand so Helm and Argo CD didn't both own the objects.
+  - **Write scope (#133):** chart 2.0.2 (needs integration 1.18.0 or
+    newer) splits the grant into a cluster-wide read ClusterRole and a
+    `-write` ClusterRole bound by a RoleBinding per namespace in
+    `rbac.writeNamespaces`. The rule is "any non-system, non-privileged
+    namespace is writable", which currently resolves to
+    `esphome-device-builder`, `mcp-jetkvm` and `unifi-power-controller`.
+    The namespace lists are not hand-copied into the chart values:
+    `apps/homeassistant/write-scope.yaml` lists the 17 *system*
+    namespaces, each with a reason, and `check-ha-write-scope.py` derives
+    the 12 *privileged* ones from the Pod Security labels in the
+    manifests. CI fails if `writeNamespaces` contains a system, privileged
+    or undeployed namespace, or if a deployed namespace is in neither
+    list, so a new app has to be classified before it can merge.
+    `patch nodes` stays cluster-wide (cordon and uncordon have no
+    namespace). Accepted on purpose: `mcp-jetkvm` and
+    `unifi-power-controller` hold credentials of their own that the token
+    can restart or scale around; `mcp-jetkvm` is being refactored anyway
+    and the UniFi controller is explicitly configured.
+  - **Why admission policies (#134):** RBAC can only grant, so it can't
+    say "patch Deployments but not to add a Secret". Patching a workload
+    in a writable namespace is also an indirect way to read a Secret in
+    that namespace (mount it, or point an env var at it), and admission
+    doesn't check whether the requester may read what a new pod
+    references. Three native `ValidatingAdmissionPolicy` objects, each
+    matched to this token's username so nothing else is affected
+    (`failurePolicy: Fail`, so a broken policy blocks the token, not the
+    cluster):
+    `homeassistant-token-no-secrets` (the pod spec of workloads and
+    CronJobs can't change at all on UPDATE, which still allows restart,
+    scale and suspend, and nothing it creates may reference a Secret),
+    `homeassistant-token-nodes-cordon-only` (labels, annotations and
+    taints on a Node must be unchanged), and
+    `homeassistant-token-no-new-jobs`. The chart grants `create` on Jobs
+    for "re-run a CronJob"; the Job policy denies it, because that is
+    still creating a workload and no CronJob exists in the cluster to
+    justify it. If one turns up, the replacement is a Kyverno policy that
+    allows a Job only if it is a copy of an opted-in CronJob's template.
+    Two more CI scripts keep it that way:
+    `check-ha-rbac-no-secrets.py` and `check-ha-rbac-no-creation.py`
+    render the chart and fail on any rule reaching Secrets, any `create`
+    other than Jobs and `pods/eviction`, any escalation verb, or any
+    write to Roles or RoleBindings. The policy CEL is unit-tested with
+    `cel-python` (32 cases); that is not the apiserver's CEL, which is why
+    the live checks below matter.
+  - **Verified live:** Argo CD synced `b56a505` and applied all three
+    policies and bindings plus the three RoleBindings; every policy
+    reports an empty `status.typeChecking` (the apiserver type-checked the
+    CEL with no warnings); the SA's effective rules (Radar) contain
+    nothing on `secrets`, and the only cluster-wide write is `patch nodes`.
+    The first dry-run as the SA denied a Job create with the policy's own
+    message, which proves `no-new-jobs` on a real apiserver.
+  - **Bug in the dry-run script, not the policies:** the first run of
+    `ha-token-dryrun.sh` failed every `patch` case with `cannot get
+    resource "deployments"` (and `"nodes"`). `kubectl patch` GETs the
+    object before it PATCHes, and the token deliberately has no `get` on
+    Deployments or Nodes, so RBAC stopped the request before admission
+    ran. The integration's Python client sends the PATCH directly and is
+    unaffected. The script now mints a short-lived token for the SA
+    (`kubectl create token`) and sends `dryRun=All` PATCHes with `curl`.
+    Those cases (restart, scale, cordon allowed; Secret volume, image
+    change, relabel, taint denied) are still to be re-run, so
+    `no-secrets` and `nodes-cordon-only` are verified only up to
+    type-checking.
+  - **CI catch worth remembering:** `check-ha-write-scope.py` first
+    counted 13 privileged namespaces against 12 live, because a comment
+    in a manifest quoted the Pod Security label and matched the regex. It
+    now ignores comment lines.
+
 * Moved smee/Tinkerbell's node pin from `lab-node-1` to `lab-ctrl-2`
   ([homelab-apps#131](https://github.com/conallob/homelab-apps/pull/131)):
   smee's DHCP proxy needs a macvlan listener on the same physical L2
