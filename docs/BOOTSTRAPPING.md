@@ -261,7 +261,7 @@ for n in <all node ips>; do echo "== $n"; talosctl -e $n -n $n get machineconfig
 ## Retire lab-node-1 from the control plane
 
 `lab-node-1` (the CM4) leaves the control plane and is reinstalled as a worker, leaving `lab-ctrl-1..3` as the control planes.
-**Planned, not yet done.** Do the gates first; the reset is the point of no return for its etcd membership.
+**Done 2026-12-11** (see the changelog for what went wrong on the way). Do the gates first; the reset is the point of no return for its etcd membership.
 
 **Gates (all must hold):**
 1. The vault's `worker.yaml` carries the endpoint `https://192.168.6.6:6443` (see Kubernetes API VIP, step 5). If it still has
@@ -294,13 +294,15 @@ kubectl delete node lab-node-1
 talosctl -e 192.168.6.201 -n 192.168.6.201 etcd members
 ```
    `etcd members` must now list exactly `lab-ctrl-1..3`. Delete the Node object: it would otherwise come back cordoned.
-4. **Build the worker config.** A worker takes the endpoint patch, the kubelet TLS bootstrap and its node file (labels and the
+4. **Build the worker config.** A worker takes the endpoint patch, the kubelet TLS bootstrap, the capped EPHEMERAL-on-NVMe patch (`lab-node-1`
+   gets a 1 TB NVMe and joins `lab-node-2` and `lab-node-3` as a Longhorn node; add `patch-longhorn-nvme.yaml` afterwards, below) and its node file (labels and the
    explicit hostname), **not** `cilium-patch.yaml`, `patch-talos-api-access.yaml` or `patch-apiserver-*`, which are control-plane
    only (`KubeProxyConfig` is refused on a worker):
 ```
 talosctl machineconfig patch cfg/talos/worker.yaml \
   --patch @cfg/talos/patch-cluster-endpoint.yaml \
   --patch @cfg/talos/patch-kubelet-server-tls-bootstrap.yaml \
+  --patch @cfg/talos/patch-ephemeral-nvme-capped.yaml \
   --patch @cfg/talos/nodes/lab-node-1.yaml \
   -o /tmp/lab-node-1.yaml
 talosctl validate --config /tmp/lab-node-1.yaml --mode metal
@@ -316,8 +318,14 @@ talosctl -e 192.168.6.201 -n 192.168.6.101 get machineconfig -o yaml | grep -E '
 ```
    It must register as a worker (no `control-plane` role), `Ready`, with `type: worker` and the VIP endpoint. Then check smee
    and Tinkerbell reschedule, no pods are left in `Error`, and sign in to Headlamp and Argo CD.
+   Once `EPHEMERAL` is `ready` on `nvme0n1` (at most 100GiB), add Longhorn's volume live, with no reboot (it takes the rest of the
+   disk; `patch-ephemeral-nvme.yaml` has no `maxSize`, so on a Longhorn node EPHEMERAL would take all of it first):
+```
+talosctl -e 192.168.6.201 -n 192.168.6.101 patch mc --patch @cfg/talos/patch-longhorn-nvme.yaml
+talosctl -e 192.168.6.201 -n 192.168.6.101 get volumestatus | grep -E 'EPHEMERAL|longhorn'
+```
 6. **Afterwards:** drop `192.168.6.101` from your talosconfig endpoints, and update the docs that still describe `lab-node-1` as
-   a control plane (`CLAUDE.md` says "1 control plane + 5 workers", and `docs/HARDWARE.md`).
+   a control plane (`CLAUDE.md` and `docs/HARDWARE.md` were updated on 2026-12-11; the talosconfig is yours).
 
 ## Install CNI
 

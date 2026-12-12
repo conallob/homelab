@@ -100,6 +100,75 @@ tags:
     in a manifest quoted the Pod Security label and matched the regex. It
     now ignores comment lines.
 
+* **`lab-node-1` retired from the control plane and reinstalled as a worker, with a 1 TB NVMe for Longhorn
+  ([conallob/homelab#47](https://github.com/conallob/homelab/pull/47), [#48](https://github.com/conallob/homelab/pull/48)).**
+  The runbook in `docs/BOOTSTRAPPING.md` worked as written for the retirement: drain, `etcd forfeit-leadership` (it was the
+  leader, raft term 18 to 19, now `lab-ctrl-1`), then `reset --graceful --reboot` with `--system-labels-to-wipe STATE
+  --system-labels-to-wipe EPHEMERAL`. `etcd members` then listed exactly `lab-ctrl-1..3` and the node came back in maintenance mode
+  on its surviving eMMC image, with no reflash. Before the reinstall the 128 GB NVMe was swapped for a 1 TB one (the 128 GB drive
+  moves to a CM5 later). Three things went wrong on the reinstall, all in the volume layout:
+  * **`EPHEMERAL` on a 1 TB NVMe takes the whole disk.** `patch-ephemeral-nvme.yaml` sets only `minSize`, and Talos
+    provisions `EPHEMERAL` with `grow` on by default (`system_volumes.go`), so it was a single 1.0 TB partition and the
+    `longhorn` `UserVolumeConfig` (minSize 100GiB) had no free space left. My first diagnosis here was backwards: I blamed the
+    `longhorn` volume for taking the disk. The fix is `patch-ephemeral-nvme-capped.yaml` (`maxSize: 100GiB`) for any node whose NVMe also
+    carries Longhorn, with `patch-longhorn-nvme.yaml` added second by `patch mc` once `EPHEMERAL` is ready. A partition cannot be shrunk,
+    so it took a second reset. On the node: `EPHEMERAL` 107 GB on `nvme0n1p1`, `u-longhorn` 893 GB on `nvme0n1p2`.
+  * **A leftover `EPHEMERAL`-labelled partition on the eMMC would have been reused.** Reading the Talos source, the `EPHEMERAL` volume
+    locates its partition by label alone, on any disk (`labelVolumeMatch`); the `diskSelector` only applies when creating one, and a
+    label-limited reset wipes a partition but keeps it. I did not observe this happen (the partition was gone by the time of the
+    final apply), so treat it as source reading, not a measured result.
+  * **Applying a build made before merging the node-file change.** The first apply used a config without `nvme: 1tb` and the Longhorn
+    marker label, which left the node past maintenance mode, where `--insecure` is refused with `tls: certificate required`. Labels alone
+    can be fixed with `patch mc` and no reset.
+  The Longhorn volume ID is `u-longhorn`, not `longhorn`, so the `get volumestatus longhorn` check in `patch-longhorn-nvme.yaml`
+  could never have matched; the comment is fixed. **Not verified:** how `lab-node-2` and `lab-node-3` are laid out, since
+  `patch-longhorn-nvme.yaml` said they used the uncapped patch together with it. `META` was also on the NVMe while the eMMC held the
+  system disk, the duplicate-image situation from `lab-ctrl-1`; the retirement was unaffected. Still open: the vault's
+  `controlplane.yaml` and `worker.yaml` need the VIP endpoint, and the talosconfig still lists `192.168.6.101`.
+
+* **agentgateway as a Home Assistant add-on, to front the JetKVM MCP servers
+  ([conallob/hassio-addons#48](https://github.com/conallob/hassio-addons/pull/48)).**
+  JetKVM 0.5.12 ships a native MCP server on each device (`POST /api/mcp`,
+  per-device `jk_` bearer tokens with a role), which made the custom
+  [conallob/mcp-jetkvm](https://github.com/conallob/mcp-jetkvm) deployment
+  redundant apart from multi-device aggregation. The replacement is one gateway
+  that federates the three devices (tools prefixed `ctrl-1_...`), injects each
+  device's token itself, and hides `shell`, `call_method` and `list_methods`
+  (`shell` is a root shell on the device).
+  - Decision, with a tradeoff: it runs on Home Assistant, not in the cluster. The
+    JetKVMs are the out-of-band console for recovering the cluster, so a gateway
+    that needs the cluster (and its tunnel) up would be unavailable exactly when
+    it is needed. The cost is a thinner platform: HA is the more dependable home
+    for MCP servers, the cluster for experimental ones.
+  - Decision: agentgateway over the alternatives I looked at. A single Rust
+    binary, about 54 MB resident when idle in a spike, and its config has a
+    published JSON Schema that rejects unknown fields. IBM's ContextForge was
+    847 MB at idle in a third-party comparison. Auth is Cloudflare Access (a
+    gateway-wide `jwtAuth` policy built from the team hostname and AUD tag, as the
+    Obsidian add-on does) rather than the Dex-plus-DCR plan from earlier; the
+    existing Access application already has managed OAuth with dynamic client
+    registration for claude.ai's callback.
+  - Real bug: PR builds in `hassio-addons` never built anything. The discover
+    step diffed against `github.event.before`, which is empty on `pull_request`
+    events, so `git diff --name-only <sha>` compared the merge commit with the
+    working tree, printed nothing and succeeded; the `||` fallback never ran and
+    the build matrix was skipped. Every earlier add-on PR was unbuilt in CI. Fixed
+    by diffing against the PR's base commit.
+  - Real bug: with no `SESSION_KEY`, agentgateway writes a generated session key
+    into the config file it was given. The add-on supplies its own persistent key,
+    so the user's config is never modified.
+  - Real bug: the gateway exits with `Address family not supported by protocol`
+    on a network without IPv6, which is what Home Assistant's containers have.
+    The add-on sets `IPV6_ENABLED=false`.
+  - Trap worth remembering: a policy targeting a gateway that doesn't exist
+    passes `--validate-only` and protects nothing. The add-on therefore refuses a
+    config with its own top-level `gateways:` or `policies:` when the Cloudflare
+    options are set.
+  - Not done yet: the add-on has not run on the Home Assistant host, real
+    Cloudflare Access tokens are untested (only self-signed tokens and a local
+    JWKS), and `apps/mcp-jetkvm` and the `mcp-jetkvm` repo are still in place
+    until the replacement works.
+
 * Moved smee/Tinkerbell's node pin from `lab-node-1` to `lab-ctrl-2`
   ([homelab-apps#131](https://github.com/conallob/homelab-apps/pull/131)):
   smee's DHCP proxy needs a macvlan listener on the same physical L2
@@ -183,6 +252,25 @@ tags:
   `kvm-hostname` mirrors the existing JetKVM device table in
   `docs/HARDWARE.md` ("IP KVM (JetKVM)") -- `jetkvm-homelab-ctrl-1/2/3` for
   `lab-node-1`/`lab-ctrl-2`/`lab-ctrl-3`, `none` everywhere else.
+
+## 2026-12-04
+
+* **Cloudprober now shows which control plane holds the API VIP
+  ([conallob/homelab-apps#118](https://github.com/conallob/homelab-apps/pull/118)).**
+  This replaces the ad-hoc `openssl s_client` loop used in the 2026-12-03 failover
+  test. Cloudprober's HTTP probe does TLS itself, so the `openssl` binary isn't
+  needed (the cloudprober image doesn't ship it anyway). There is one probe per
+  control plane, every 10s, each doing `GET https://192.168.6.6:6443/livez` with
+  `tls_config.server_name` set to that node's name and the CA from the
+  `kube-root-ca.crt` ConfigMap (mounted at `/etc/k8s-ca`). Each apiserver's
+  certificate names only its own node (`DNS:lab-ctrl-N`), so only the VIP holder
+  passes verification for its name. Each probe carries a `holder` label.
+  `count(rate(success{probe=~"k8s_api_vip_holder_.*"}[1m]) > 0) == 1`
+  is true while exactly one control plane holds the VIP; 0 means the VIP is
+  unheld and more than 1 means a split. The probes are
+  generated from a `$cpNodes` list in `cloudprober.cfg`, so adding or removing a
+  control plane is a one-line change there. Tested by building cloudprober
+  v0.14.7 from source and running `--configtest` and `--dumpconfig`.
 
 ## 2026-12-03
 
