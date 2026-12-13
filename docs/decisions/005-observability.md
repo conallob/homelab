@@ -71,6 +71,20 @@ Alloy exports OTLP (`otelcol.exporter.otlphttp`, endpoint
 
 Spike results: `cfg/alloy-spike/README.md`. TODO: paste the results table.
 
+**Per-tier tooling (leaning):**
+
+* **Homelab: Alloy** for scraping, because its Kubernetes service discovery
+  and ServiceMonitor/PodMonitor support are what a cluster with Argo-managed
+  apps needs. Vector scrape takes endpoint lists.
+* **Home Assistant: Vector only, if spike arm B passes.** HA has a few static
+  targets, and one add-on instead of two is a stability win for the
+  production tier. Vector's `opentelemetry` sink is beta, and Vector
+  documents OTLP pass-through but says OTLP metrics can't be converted to its
+  own metric format, so encoding natively scraped metrics to OTLP is
+  unproven. If arm B fails, HA keeps Alloy (metrics) + Vector (logs).
+* Alloy-for-everything is not an option: it has no GCS sink, so Vector stays
+  for logs in both tiers.
+
 ### D2. Local TSDB
 
 Prometheus in remote-write-receiver mode, on a Longhorn PVC, ~15 days.
@@ -104,6 +118,10 @@ TODO (open): homelab / Grafana Cloud / small GCP VM. A homelab Grafana makes
 the unified view best effort, so it must never be the alerting path for HA.
 
 ## Options considered
+
+* Vector for all metrics: rejected for the homelab (no Kubernetes service
+  discovery for scrape targets, as far as we know), open for HA (spike arm B).
+* Alloy for all metrics: rejected for logs only, since it can't write GCS.
 
 TODO: fill from the spike and the open questions (self-hosted Mimir/Thanos,
 Loki on the existing `taku_grafana_loki_logs` bucket, GMP self-deployed
