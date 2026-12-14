@@ -45,6 +45,96 @@ tags:
   - Gotcha: `talosctl patch mc` rejects JSON6902 patches on multi-document
     configs; use a strategic-merge patch with a `machine:` key.
 
+* **Argo CD is now managed from git, and the cluster's workloads got memory
+  limits.** Argo CD was a hand-run `kubectl apply` of upstream's
+  `install.yaml` plus `kubectl patch`es of `argocd-cm`
+  ([homelab-apps#151](https://github.com/conallob/homelab-apps/pull/151), [#152](https://github.com/conallob/homelab-apps/pull/152)).
+  - **Adoption (#151):** `bootstrap/argocd/` is upstream's non-HA
+    `install.yaml` at v3.5.6 (the live version) with this lab's settings
+    (`url`, `server.insecure`, the Google/Dex connector, the `radar` local
+    account, RBAC) as patches over the same-named ConfigMaps, so nothing was
+    renamed or recreated. Its Application sits in the `platform` project, with
+    no `automated` policy and no prune, applied once by hand and not in a
+    kustomization Argo CD syncs, so Argo CD can't prune its own Application.
+    `argocd-secret` and `argocd-notifications-secret` are deleted from the
+    render, and the CRDs are `Prune=false,Delete=false` (deleting a CRD
+    deletes every Application). `kubectl diff` before the cutover showed only
+    tracking annotations and RoleBinding subject namespaces, i.e. no hand
+    edits to any Deployment.
+  - **Drift found while adopting:** the README said `kustomize.buildOptions`
+    and the `TalosUpgrade` health check had been applied by hand, but the live
+    `argocd-cm` had neither; the first sync is what turned them on.
+  - **Memory limits (#152, and
+    [#150](https://github.com/conallob/homelab-apps/pull/150) for cert-manager, external-secrets and velero):**
+    memory only, no CPU limits, with the request set explicitly because
+    Kubernetes copies a lone limit into it. At the start 141 of 172 pods had a
+    container without a memory limit. Rather than guess, Kyverno generates an
+    Off-mode `VerticalPodAutoscaler` per Deployment/StatefulSet/DaemonSet
+    (`recommend-*`, 56 of them), and limits are set per app from `kubectl top`
+    plus those recommendations. Most workloads sit at the VPA recommender's
+    250Mi floor, which says nothing; only Argo CD, Longhorn's manager,
+    external-secrets' cert-controller and velero had real signal. The CM4s
+    have 8GB each, so limits are generous. Not done yet: Cilium
+    (cluster-critical, own PR), Longhorn (chart 1.8.1 exposes no `resources`
+    for the manager/UI/CSI sidecars, and instance-manager pods are
+    Longhorn-managed, so only a Kyverno mutating policy or an upstream change
+    would reach them) and velero's node-agent, to revisit once backups run.
+  - **Bug: legacy Kyverno policy.** The first VPA generator
+    ([#148](https://github.com/conallob/homelab-apps/pull/148)) was a `kyverno.io/v1` `ClusterPolicy` and Argo CD's sync
+    failed because Kyverno v1.20 (chart 3.10.0) denies creating or updating
+    the legacy type, even though the CRD still has the fields. It was fixed
+    in [#149](https://github.com/conallob/homelab-apps/pull/149) with a `policies.kyverno.io/v1` `GeneratingPolicy`
+    (`generateExisting` and `synchronize` on, plus a CEL `matchConditions`
+    excluding `esphome-device-builder`, which has its own VPA). Lesson: a CRD
+    schema check does not prove the controller still executes the type.
+
+* **Radar Cloud replaces the Cloudflare-tunnelled Radar**
+  ([homelab-apps#146](https://github.com/conallob/homelab-apps/pull/146), [#147](https://github.com/conallob/homelab-apps/pull/147)). Radar's pod now dials
+  Radar Cloud outbound; the token is in 1Password and synced by an
+  ExternalSecret into `radar-cloud-config`. In Cloud mode the pod serves only
+  health checks on its own port and application traffic uses the Cloud
+  tunnel, so the old `radar.conall.dev` Cloudflare route (and the
+  `/mcp-readonly` MCP endpoint behind it, which started returning 404) is
+  dead; #147 removed the `TunnelBinding`, and the MCP connector must use the
+  Radar Cloud MCP URL. Radar's chart default RBAC grants cluster-wide
+  admin/edit, so the owner/member/viewer roles are all pinned to `view` and the
+  Argo CD and Velero write integrations are off. Still open: `systemRbac`
+  (cluster-wide Secret read) and `aiRbac` are left at their defaults, the
+  Cloudflare Access destination in the IaC repo is to be dropped by hand, and
+  the Cloud token was pasted into a chat once, so it should be rotated.
+  Also noted: Radar's `tlsCertificateExpiry` audit check flags cert-manager
+  certificates before cert-manager's own renewal point (the VPA webhook cert
+  has a 168h duration and a 24h `renewBefore`, so it is always "expiring in
+  2 days"); it is renewal-unaware, and a fix is to go upstream.
+
+## 2026-12-12
+
+* **Cilium and the Gateway API CRDs moved under Argo CD, in a separate
+  "platform" tier** ([homelab-apps#135](https://github.com/conallob/homelab-apps/pull/135), [#136](https://github.com/conallob/homelab-apps/pull/136),
+  [#137](https://github.com/conallob/homelab-apps/pull/137)). Cilium was a hand-run `helm install` from
+  `cfg/talos/`; the live release's values are exactly
+  `platform/cilium/values.yaml` and the chart renders a `cilium-config`
+  identical to the running one.
+  - **Incident:** the first version put Cilium under `apps/*`, the
+    git-directory generator that turns every directory into an auto-synced,
+    pruned Application the moment it merges. Its exclusion lived in a
+    different Argo app (`bootstrap`), so for a window a second Cilium was
+    deployed into a `cilium` namespace and the live ClusterRoleBindings were
+    repointed at it. A second flaw: a per-generator template there is merged
+    field by field with the top-level one, so Cilium ended up auto-synced with
+    prune despite saying it wasn't.
+  - **Decision:** `platform/` is opt-in (a separate `homelab-platform`
+    ApplicationSet with a list generator, so nothing exists until it is
+    listed), has no `automated` policy (sync by hand after reading the diff),
+    uses a narrower `platform` AppProject (listed namespaces and
+    cluster-scoped kinds only), and cannot be deleted by the generator
+    (`applicationsSync: create-update`, `preserveResourcesOnDeletion`).
+    `cilium-ca` and `hubble-server-certs` are made by `genCA` at render
+    time, so their `data` is ignored in the diff and sync. The Gateway API
+    CRDs (v1.6.3, standard channel plus TCPRoute and UDPRoute) are
+    vendored by `platform/gateway-api/update.sh` and sync first.
+  - Argo CD itself joined this tier on 2026-12-14 (above).
+
 ## 2026-12-11
 
 * Put the Home Assistant Kubernetes integration's access under GitOps and
