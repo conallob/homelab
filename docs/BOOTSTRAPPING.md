@@ -294,7 +294,7 @@ kubectl delete node lab-node-1
 talosctl -e 192.168.6.201 -n 192.168.6.201 etcd members
 ```
    `etcd members` must now list exactly `lab-ctrl-1..3`. Delete the Node object: it would otherwise come back cordoned.
-4. **Build the worker config.** A worker takes the endpoint patch, the kubelet TLS bootstrap, the capped EPHEMERAL-on-NVMe patch (`lab-node-1`
+4. **Build the worker config.** A worker takes the endpoint patch, the kubelet TLS bootstrap, the CM4 install-image patch (so `tuppr` can upgrade it), the capped EPHEMERAL-on-NVMe patch (`lab-node-1`
    gets a 1 TB NVMe and joins `lab-node-2` and `lab-node-3` as a Longhorn node; add `patch-longhorn-nvme.yaml` afterwards, below) and its node file (labels and the
    explicit hostname), **not** `cilium-patch.yaml`, `patch-talos-api-access.yaml` or `patch-apiserver-*`, which are control-plane
    only (`KubeProxyConfig` is refused on a worker):
@@ -302,6 +302,7 @@ talosctl -e 192.168.6.201 -n 192.168.6.201 etcd members
 talosctl machineconfig patch cfg/talos/worker.yaml \
   --patch @cfg/talos/patch-cluster-endpoint.yaml \
   --patch @cfg/talos/patch-kubelet-server-tls-bootstrap.yaml \
+  --patch @cfg/talos/patch-cm4-install-image.yaml \
   --patch @cfg/talos/patch-ephemeral-nvme-capped.yaml \
   --patch @cfg/talos/nodes/lab-node-1.yaml \
   -o /tmp/lab-node-1.yaml
