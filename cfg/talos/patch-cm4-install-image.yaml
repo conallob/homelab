@@ -9,9 +9,11 @@
 # did not touch this config, so lab-node-2..4 still named the old extension-less 6b700850... and lab-node-1 (built from the
 # vault worker.yaml) named 37656798...:v1.14.1.
 #
-# If a base config uses UnattendedInstallConfig instead of machine.install, set the image there; this patch then fails validation.
+# The nodes run Talos 1.14 configs, where the installer lives in an UnattendedInstallConfig document, NOT in v1alpha1
+# machine.install: patching machine.install is rejected ("UnattendedInstallConfig config is incompatible with v1alpha1 config").
 #
 # The tag is left at v1.14.7 on purpose: tuppr replaces it with the target version, and only the schematic is checked.
-machine:
-  install:
-    image: factory.talos.dev/metal-installer/4d3af2e8595753f0e4df3ee2c49a61f47188781fb21df7d02da09d79631f11f1:v1.14.7
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+installer:
+  image: factory.talos.dev/metal-installer/4d3af2e8595753f0e4df3ee2c49a61f47188781fb21df7d02da09d79631f11f1:v1.14.7

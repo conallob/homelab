@@ -28,9 +28,12 @@ tags:
     `4d3af2e8` through a one-time manual `talosctl upgrade --image` (see
     2026-12-01), which does not touch `machine.install.image`, so nothing had
     ever needed the two to agree until `tuppr` did the upgrade itself.
-  - **Fix:** `cfg/talos/patch-cm4-install-image.yaml` points
-    `machine.install.image` at the `4d3af2e8` installer (tag left at
-    `v1.14.7`; `tuppr` replaces it). Apply it to `lab-node-1..4` with
+  - **Fix:** `cfg/talos/patch-cm4-install-image.yaml` points the
+    `UnattendedInstallConfig` document's `installer.image` at the `4d3af2e8`
+    installer (tag left at `v1.14.7`; `tuppr` replaces it). The first
+    version of the patch (#53) targeted `machine.install.image`, which the
+    nodes' Talos 1.14 configs don't use; `patch mc --dry-run` rejected it with
+    "UnattendedInstallConfig config is incompatible with v1alpha1 config". Apply it to `lab-node-1..4` with
     `talosctl patch mc` (no reboot); the worker build in
     `docs/BOOTSTRAPPING.md` now includes it. The vault `worker.yaml` base
     still names the old schematic and needs the same change so new workers
