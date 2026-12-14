@@ -33,17 +33,32 @@ tags:
     installer (tag left at `v1.14.7`; `tuppr` replaces it). The first
     version of the patch (#53) targeted `machine.install.image`, which the
     nodes' Talos 1.14 configs don't use; `patch mc --dry-run` rejected it with
-    "UnattendedInstallConfig config is incompatible with v1alpha1 config". Apply it to `lab-node-1..4` with
-    `talosctl patch mc` (no reboot); the worker build in
-    `docs/BOOTSTRAPPING.md` now includes it. The vault `worker.yaml` base
-    still names the old schematic and needs the same change so new workers
-    don't regress.
-  - **Not verified yet:** that `tuppr` proceeds once the patch is applied.
-    The control planes use `ghcr.io/conallob/installer`, which carries no
-    schematic, and it is unknown whether `tuppr` accepts that; it may be the
-    next blocker.
+    "UnattendedInstallConfig config is incompatible with v1alpha1 config". Apply it
+    to `lab-node-1..4` with `talosctl patch mc` (no reboot); the worker build in
+    `docs/BOOTSTRAPPING.md` now includes it.
+  - **Result:** after the patch, restarting `tuppr` and refreshing the
+    `TalosUpgrade`, the run left `Pending` and rolled all seven nodes to
+    v1.14.8, workers and control planes. The control planes' schematic-less
+    `ghcr.io/conallob/installer` image was not a blocker, which was the open
+    question. `lab-node-1` went first because the controller's node is
+    upgraded first (the controller was rescheduled and resumed), and it
+    briefly showed `NotReady,SchedulingDisabled`: that is the drain and
+    reboot, not a forgotten uncordon.
   - Gotcha: `talosctl patch mc` rejects JSON6902 patches on multi-document
     configs; use a strategic-merge patch with a `machine:` key.
+  - **Still to do by hand:** the install image in the vault `worker.yaml`
+    base, so a rebuilt worker doesn't regress.
+
+* **Known gap: the `lab.taku.ie/talos-version` label only changes at the end
+  of a run** ([homelab#56](https://github.com/conallob/homelab/issues/56)).
+  The `label-talos-version` hook is a `spec.hooks.post` hook, which `tuppr`
+  runs once when the whole `TalosUpgrade` finishes, so during the rollout
+  the label was stale on every already-upgraded node and then changed on all
+  seven at once. `tuppr` has no per-node hook; the closest upstream request
+  is [home-operations/tuppr#630](https://github.com/home-operations/tuppr/issues/630)
+  (per-batch hooks), where this use case has been added. A `CronJob`
+  running the same script would close the gap now; it was deliberately not
+  built, to wait for upstream.
 
 * **Argo CD is now managed from git, and the cluster's workloads got memory
   limits.** Argo CD was a hand-run `kubectl apply` of upstream's

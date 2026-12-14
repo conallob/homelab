@@ -1,9 +1,9 @@
-# Points machine.install.image at the CM4 Image Factory schematic the nodes actually run (docs/HARDWARE.md: iscsi-tools and
+# Points the installer image (UnattendedInstallConfig installer.image) at the CM4 Image Factory schematic the nodes actually run (docs/HARDWARE.md: iscsi-tools and
 # util-linux-tools, which Longhorn needs). Apply to every CM4 worker, lab-node-1..4:
 #   talosctl -n <node-ip> patch mc --patch @cfg/talos/patch-cm4-install-image.yaml      (no reboot)
 # and include it in a worker build. Not for the CM5 control planes, which use ghcr.io/conallob/installer.
 #
-# Why it matters: tuppr upgrades by swapping only the TAG in machine.install.image. If that image's schematic is not the one the
+# Why it matters: tuppr upgrades by swapping only the TAG in the installer image. If that image's schematic is not the one the
 # node runs, it refuses ("does not embed the runtime schematic ... reinstalling would wipe extensions") and the TalosUpgrade sits
 # in Pending forever. The nodes ended up on the extensions schematic through a one-time manual `talosctl upgrade --image`, which
 # did not touch this config, so lab-node-2..4 still named the old extension-less 6b700850... and lab-node-1 (built from the
