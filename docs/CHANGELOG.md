@@ -11,6 +11,37 @@ tags:
 ---
 # Changelog
 
+## 2026-12-14
+
+* **Fix: `tuppr` stuck in `Pending` on the Talos v1.14.8 rollout.** After
+  [homelab-apps#128](https://github.com/conallob/homelab-apps/pull/128)
+  bumped the target to v1.14.8, the `TalosUpgrade` `cluster` sat in
+  `Pending` (reason `BuildTargetImage`), retrying `lab-node-4` every minute.
+  - **Root cause:** `tuppr` upgrades by swapping only the tag in
+    `machine.install.image`, and refuses if that image's Image Factory
+    schematic differs from the one the node runs ("does not embed the
+    runtime schematic ... reinstalling would wipe extensions"). All four CM4
+    workers run schematic `4d3af2e8...` (`iscsi-tools`, `util-linux-tools`,
+    which Longhorn needs), but their *config* still named older ones:
+    `lab-node-2..4` the extension-less `6b700850...`, and `lab-node-1`
+    (built from the vault `worker.yaml`) `37656798...`. The nodes reached
+    `4d3af2e8` through a one-time manual `talosctl upgrade --image` (see
+    2026-12-01), which does not touch `machine.install.image`, so nothing had
+    ever needed the two to agree until `tuppr` did the upgrade itself.
+  - **Fix:** `cfg/talos/patch-cm4-install-image.yaml` points
+    `machine.install.image` at the `4d3af2e8` installer (tag left at
+    `v1.14.7`; `tuppr` replaces it). Apply it to `lab-node-1..4` with
+    `talosctl patch mc` (no reboot); the worker build in
+    `docs/BOOTSTRAPPING.md` now includes it. The vault `worker.yaml` base
+    still names the old schematic and needs the same change so new workers
+    don't regress.
+  - **Not verified yet:** that `tuppr` proceeds once the patch is applied.
+    The control planes use `ghcr.io/conallob/installer`, which carries no
+    schematic, and it is unknown whether `tuppr` accepts that; it may be the
+    next blocker.
+  - Gotcha: `talosctl patch mc` rejects JSON6902 patches on multi-document
+    configs; use a strategic-merge patch with a `machine:` key.
+
 ## 2026-12-11
 
 * Put the Home Assistant Kubernetes integration's access under GitOps and
