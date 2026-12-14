@@ -13,6 +13,61 @@ tags:
 
 ## 2026-12-14
 
+* **Observability: Home Assistant logs now flow to GCP** (ADR
+  [005](decisions/005-observability.md); [homelab#52](https://github.com/conallob/homelab/pull/52)
+  drafted it). Spent a day getting the Home Assistant tier's log path working:
+  - **Project and storage:** everything lands in `observability-494609`, not
+    the old `unix-logs-storage`. [infrastructure-as-code#39](https://github.com/conallob/infrastructure-as-code/pull/39)
+    adds the `taku-obs-logs` bucket (EU, Nearline after 14 days, delete after
+    365, write access limited to each writer's own prefix) and a
+    `grafana-reader` service account.
+    [#40](https://github.com/conallob/infrastructure-as-code/pull/40) lets the
+    Scalr service account apply in that project and drops an expired Meadow
+    Close Pub/Sub subscription (a `removed` block, so the real subscription
+    is left alone).
+  - **Home Assistant side:** the Vector add-on runs in `directory` mode on
+    `/config/vector`. [Home-Assistant-Config#118](https://github.com/conallob/Home-Assistant-Config/pull/118)
+    ships logs to GCS (`ha/woodlands/date=/hour=`) and Cloud Logging
+    (`home-assistant`); metrics are staged in `metrics.yaml.disabled`.
+    [#119](https://github.com/conallob/Home-Assistant-Config/pull/119) and
+    [#120](https://github.com/conallob/Home-Assistant-Config/pull/120) fix
+    and extend it (below). Every event carries `site`, `tier` and `log_source`
+    (`remote_syslog` or `home_assistant_core`).
+  - **Spike skipped, Alloy arm dropped.** `cfg/alloy-spike/` is removed (still
+    in git history). Whether Vector can scrape Prometheus metrics and encode
+    them as OTLP is **unproven**, and the Telemetry API needs an OAuth access
+    token that Vector can't mint from a service-account key, so metrics stay
+    off. The stopped Alloy add-on is the fallback.
+  - **Bugs, with root causes:**
+    - *Scalr 403s on the first apply.* The Scalr service account
+      (`scalr-workspaces`) was read-only by design, so creating the bucket and
+      service account failed. Fix: write roles on `observability-494609` only,
+      applied by hand from `gcp-bootstrap/` (which is local-only).
+    - *One IAM binding failed* ("Service account grafana-reader does not
+      exist"): IAM bindings refer to service accounts by email string, so
+      OpenTofu has no dependency edge and the binding raced the account's
+      creation. Left unapplied to save a Scalr run (48 of 50 used);
+      tracked in [infrastructure-as-code#41](https://github.com/conallob/infrastructure-as-code/issues/41).
+    - *Vector crash-looped* after #118: a disk buffer must be at least
+      268435488 bytes (256 MiB + 32) and the `cloud_logging` one was exactly
+      256 MiB, so the topology failed to build on every restart. Fixed in #119.
+    - *A reload aborted with `unknown field type`.* In directory mode Vector
+      loads every `*.json` file directly in the directory, and a
+      service-account key was briefly placed there. Keys belong in the `gcp/`
+      subdirectory, which is ignored.
+    - *No logs for hours despite a healthy Vector.* There was no input:
+      the only sources were syslog listeners on 514 and nothing sent to them.
+      #120 added the Home Assistant log file as a source. Separately, Vector
+      was listening on 511/udp instead of 514/udp (a config mistake); fixing
+      that let the Unifi devices' syslog through.
+  - **Still to do:** the `debug`-level noise from the access points is
+    shipped as-is and the `console` sink echoes every event to the add-on
+    log; both should be filtered. The `prometheus:` integration needs a
+    `filter:` before metrics are enabled. The Cloudprober add-on was crashing
+    at start on an `env_vars` parsing bug already fixed in `hassio-addons`
+    (`567dd4b`) but apparently not picked up (that commit didn't bump the add-on version,
+    so Home Assistant never offered an update). Not yet confirmed fixed.
+
 * **Fix: `tuppr` stuck in `Pending` on the Talos v1.14.8 rollout.** After
   [homelab-apps#128](https://github.com/conallob/homelab-apps/pull/128)
   bumped the target to v1.14.8, the `TalosUpgrade` `cluster` sat in
