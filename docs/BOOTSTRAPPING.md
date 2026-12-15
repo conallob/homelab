@@ -251,12 +251,16 @@ for n in 192.168.6.201 192.168.6.202 192.168.6.203; do echo "== $n"; talosctl -e
 ```
 for n in <all node ips>; do echo "== $n"; talosctl -e $n -n $n get machineconfig -o yaml | grep -A3 'kind: KubeClusterConfig' | grep endpoint | head -1; done
 ```
-5. **The vault copies and your kubeconfig** (not recorded as done). So that new and reinstalled nodes join through the VIP, patch the
-   vault's `controlplane.yaml` (both patches) and `worker.yaml` (the endpoint patch) and put them back with `bin/op-vault update`,
-   after backing up the current versions; check the diff before updating. Once the vault base carries them, do **not** also apply
-   `patch-apiserver-vip.yaml` in a join build (a second application can duplicate the SAN list). Refresh your kubeconfig with
-   `talosctl kubeconfig --force` and check `kubectl --server=https://k8s.lab.taku.ie:6443 get nodes` (that also proves the DNS name
-   and the SAN). Keep the talosconfig endpoints as node IPs, never the VIP.
+5. **The vault copies and your kubeconfig. Done 2026-12-15.** The vault's `controlplane.yaml` carries both patches (the VIP and
+   SANs, and the endpoint) and its `worker.yaml` carries the endpoint and the CM4 install image
+   (`patch-cm4-install-image.yaml`), so new and reinstalled nodes join through the VIP. Because of that, do **not** also apply
+   `patch-apiserver-vip.yaml` in a join build (a second application can duplicate the SAN list). The `talosconfig` lists the
+   three control-plane IPs as endpoints. The previous versions are in the vault as `talos/20260920/<file>.pre-20261215`. To change
+   a vault copy again: back it up under a dated title with `bin/op-vault add`, patch it with `talosctl machineconfig patch`,
+   `talosctl validate --mode metal` it, diff it with comments stripped before uploading, `bin/op-vault update` it, then fetch it
+   back and `cmp` it. Refresh your kubeconfig with `talosctl kubeconfig --force` and check
+   `kubectl --server=https://k8s.lab.taku.ie:6443 get nodes` (that also proves the DNS name and the SAN). Keep the talosconfig
+   endpoints as node IPs, never the VIP.
 
 ## Retire lab-node-1 from the control plane
 
@@ -309,7 +313,8 @@ talosctl machineconfig patch cfg/talos/worker.yaml \
 talosctl validate --config /tmp/lab-node-1.yaml --mode metal
 grep -A3 'kind: HostnameConfig' /tmp/lab-node-1.yaml
 ```
-   If the vault `worker.yaml` already has the endpoint, `patch-cluster-endpoint.yaml` is a no-op. Check the `HostnameConfig` says
+   The vault `worker.yaml` carries the endpoint and the CM4 install image since 2026-12-15, so `patch-cluster-endpoint.yaml` and
+   `patch-cm4-install-image.yaml` are no-ops on it; they stay in the recipe so it still builds correctly from an older copy. Check the `HostnameConfig` says
    `lab-node-1` before applying.
 5. **Apply, then check:**
 ```
