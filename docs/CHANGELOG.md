@@ -87,6 +87,46 @@ tags:
     would capture it); the Cloudprober add-on fix still needs a version bump;
     metrics remain off.
 
+* **Moved `lab-ctrl-3` to a new Compute Blade dev board, with a new 128 GB NVMe
+  (`SK900-128GB`) as its system disk** (labels `computeblade-dev` /
+  `uptime-labs` from [homelab#60](https://github.com/conallob/homelab/pull/60)).
+  Before this it ran from its eMMC with no NVMe fitted.
+  - **Drain:** the same order as `lab-ctrl-1` above. `etcd status` (3 healthy
+    members, `lab-ctrl-2` leader and VIP holder, so `forfeit-leadership` on
+    `lab-ctrl-3` was a no-op), cordon, a check that Longhorn held no engines or
+    replicas on the node (its instance-manager PDB went away on its own), drain,
+    `talosctl shutdown`. `talosctl` used `-e 192.168.6.201`, never the node itself
+    or the VIP.
+  - **The plan that did not work as stated:** the idea was to reset the node into
+    maintenance mode and pick the NVMe as the install disk, before blanking the
+    eMMC. A reset limited to `STATE` and `EPHEMERAL` keeps the eMMC image, so the
+    node would come back in maintenance mode on the eMMC; the install disk is
+    only honoured by a real install (netboot or live media), and CM5 netboot is
+    still failing (`NETBOOT init failed`, 2026-11-28). The Phase 2 procedure in
+    [BOOTSTRAPPING](BOOTSTRAPPING.md) was used instead.
+  - **Procedure:** wrote the v1.14.8 `metal-arm64.raw.xz` to the NVMe on a Mac
+    (2,355,101,696 bytes, after zeroing its first 1 GiB), swapped the board, fitted
+    the NVMe and booted. Before blanking anything: `get discoveredvolumes` showed
+    `nvme0n1p3` `BOOT` as `xfs` and `nvme0n1p1` `EFI` as `vfat`, and `META` was
+    already resolving to `nvme0n1p4` while `STATE` and `EPHEMERAL` were still on
+    the eMMC. That fits the boards' real `BOOT_ORDER` of `0xf162` (network, then
+    NVMe, then eMMC), so the node was probably already booting the NVMe. Then
+    `reset --graceful --wipe-mode system-disk --reboot`, `kubectl delete node`,
+    `get systemdisk --insecure` reporting `nvme0n1`, and the join config built
+    with `patch-cm5-controlplane-nvme-unattended.yaml` (no VIP patch: the vault
+    base already carries it) and applied once.
+  - **Result:** `STATE`, `EPHEMERAL` (126 GB) and `META` all on `nvme0n1`; it
+    joined etcd as a new member (`faae54f0...`), was a learner for about a
+    minute, and was promoted to a voting member by itself; three members on the
+    same raft index and term, no errors; Node `Ready` with no cordon, since it was
+    a fresh Node object.
+  - **Slip:** the tail-of-disk zeroing was skipped, because `S` was unset in the
+    shell and `dd` rejected the negative `seek`; nothing was written by that
+    command. The image write covered the start of the disk, so this had no effect.
+  - **Not checked here:** the new board's MAC, the switch port and the JetKVM
+    attachment. A CM5 keeps its MAC across a carrier-board swap, so
+    `88:a2:9e:51:a1:c7` and `192.168.6.203` are assumed to be unchanged.
+
 * **Moved `lab-ctrl-1` to a new Compute Blade dev board** (`baseboard`
   `cm4-io-base-b` / `waveshare` becomes `computeblade-dev` / `uptime-labs`
   in `cfg/talos/nodes/lab-ctrl-1.yaml` and `docs/HARDWARE.md`). Its 128 GB

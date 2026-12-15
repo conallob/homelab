@@ -94,10 +94,10 @@ actually built, `kvm-hostname` is `none` unless a JetKVM device is attached (see
 `nodeSelector: {lab.taku.ie/tinkerbell-smee: "true"}` (it needs a macvlan listener on the CM4 lab nodes' own L2
 segment, the Shack Switch). Moving smee means flipping this label on the old and new node, not editing the chart.
 
-`lab-ctrl-1` runs from its NVMe. `lab-ctrl-2` and `lab-ctrl-3` currently have **no NVMe fitted** and run from their eMMC, though
-both files still say `nvme: 128gb`: `lab-ctrl-2`'s drive was pulled (the image on both disks was a trap), and `lab-ctrl-3`'s
-128 GB drive is out for a Waveshare RMA (accepted 2026-12-03; the replacement ships with a recent Waveshare order). Fitting a
-replacement means following Phase 2 in [BOOTSTRAPPING](BOOTSTRAPPING.md), not dropping a blank drive in.
+`lab-ctrl-1` and `lab-ctrl-3` run from their NVMe (`lab-ctrl-3` since 2026-12-15, on a new 128 GB `SK900-128GB`). `lab-ctrl-2`
+currently has **no NVMe fitted** and runs from its eMMC, though its file still says `nvme: 128gb`: its drive was pulled (the image
+on both disks was a trap). Fitting a
+drive means following Phase 2 in [BOOTSTRAPPING](BOOTSTRAPPING.md), not dropping a blank drive in.
 
 `lab.taku.ie/talos-version` (e.g. `v1.14.4`) tracks the Talos version each node runs. Unlike the labels above it is **not** in `cfg/talos/nodes/<node>.yaml`: machine config would pin a stale value. Instead a post-upgrade hook on the `TalosUpgrade` in [homelab-apps](https://github.com/conallob/homelab-apps)'s `apps/tuppr` sets it from each node's reported `osImage` at the end of every upgrade run. Check it with `kubectl get nodes -L lab.taku.ie/talos-version`.
 
