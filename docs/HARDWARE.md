@@ -99,6 +99,15 @@ currently has **no NVMe fitted** and runs from its eMMC, though its file still s
 on both disks was a trap). Fitting a
 drive means following Phase 2 in [BOOTSTRAPPING](BOOTSTRAPPING.md), not dropping a blank drive in.
 
+The eMMCs on `lab-ctrl-1` and `lab-ctrl-3` are **deliberately left blank** (checked 2026-12-15: `get discoveredvolumes` shows only
+the bare 62 GB disk and `boot0`/`boot1`, no partitions). Nothing needs them, and the options were weighed and rejected:
+a Longhorn disk would wear the eMMC with replica rebuilds and would put replicas on the control planes, which brings back the
+instance-manager PDB that the drains of both nodes avoided; a scratch `UserVolumeConfig` has no consumer that benefits (the ARC
+runners run `dind` on per-pod `emptyDir`, there is no persistent build cache, concurrent `dockerd`s cannot share a data-root, and
+CI would then compete with etcd on those boards). `EPHEMERAL` on the NVMe already carries `emptyDir`, logs and the image cache. If a
+real consumer appears, a `UserVolumeConfig` selecting `disk.transport == "mmc"` (see `cfg/talos/patch-longhorn-nvme.yaml` for the
+pattern) is the starting point, after checking the disk is still blank.
+
 `lab.taku.ie/talos-version` (e.g. `v1.14.4`) tracks the Talos version each node runs. Unlike the labels above it is **not** in `cfg/talos/nodes/<node>.yaml`: machine config would pin a stale value. Instead a post-upgrade hook on the `TalosUpgrade` in [homelab-apps](https://github.com/conallob/homelab-apps)'s `apps/tuppr` sets it from each node's reported `osImage` at the end of every upgrade run. Check it with `kubectl get nodes -L lab.taku.ie/talos-version`.
 
 ## IP KVM (JetKVM)
