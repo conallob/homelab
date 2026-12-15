@@ -35,6 +35,11 @@ tags:
     MAC `88:a2:9e:51:a3:0a` and IP `192.168.6.201` unchanged, so no Unifi
     reservation or Tinkerbell `Hardware` change was needed. Uncordoned
     afterwards.
+  - **Fixed on the way:** the `lab-ctrl-1` `Hardware` object in
+    `apps/tinkerbell` named `192.168.6.200`, not the node's real
+    `192.168.6.201`
+    ([homelab-apps#155](https://github.com/conallob/homelab-apps/pull/155)).
+    `allowPXE` is `false` for this node, so it had no effect on boot.
   - **Left as is:** the switch port and `jetkvm-homelab-ctrl-1` attachment
     rows in `docs/HARDWARE.md`; update them if either moved.
   - Seen on the way, not caused by this: the `vector` DaemonSet has been
