@@ -13,6 +13,25 @@ tags:
 
 ## 2026-12-15
 
+* **Brought the 1Password vault copies up to date** (`talos/20260920/controlplane.yaml`,
+  `worker.yaml` and `talosconfig`), closing the last open step of the Kubernetes API VIP
+  rollout ([decision 004](decisions/004-kubernetes-api-vip.md)).
+  - **Before:** both bases still named the retired `https://192.168.6.101:6443` endpoint (so a
+    rebuilt node would have tried to join through `lab-node-1`, now a worker), the control-plane
+    base lacked the VIP and its certificate names, the worker base still carried the superseded
+    install image `37656798...:v1.14.1` that made `tuppr` refuse the v1.14.8 rollout (see
+    2026-12-14), and the `talosconfig` listed only `192.168.6.101` as its endpoint.
+  - **Now:** the control-plane base has the endpoint `https://192.168.6.6:6443`, the SANs
+    `192.168.6.6`, `api.lab.taku.ie` and `k8s.lab.taku.ie`, and the `Layer2VIPConfig`; the worker
+    base has the endpoint and the `4d3af2e8...:v1.14.7` installer; the `talosconfig` lists
+    `192.168.6.201`, `.202` and `.203`. Each was built with `talosctl machineconfig patch`,
+    validated with `--mode metal`, diffed against the old copy with comments stripped (only
+    the intended lines differed), uploaded, then fetched back and compared byte for byte.
+    The previous copies are kept in the vault as `<file>.pre-20261215`.
+  - **Effect on recipes:** `patch-apiserver-vip.yaml` is no longer applied in a join build, since
+    a second application can duplicate the SAN list; the worker build's endpoint and install-image
+    patches are now no-ops, kept in the recipe so it builds from an older copy.
+
 * **Moved `lab-ctrl-1` to a new Compute Blade dev board** (`baseboard`
   `cm4-io-base-b` / `waveshare` becomes `computeblade-dev` / `uptime-labs`
   in `cfg/talos/nodes/lab-ctrl-1.yaml` and `docs/HARDWARE.md`). Its 128 GB
