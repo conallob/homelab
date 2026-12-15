@@ -123,9 +123,11 @@ tags:
   - **Slip:** the tail-of-disk zeroing was skipped, because `S` was unset in the
     shell and `dd` rejected the negative `seek`; nothing was written by that
     command. The image write covered the start of the disk, so this had no effect.
-  - **Not checked here:** the new board's MAC, the switch port and the JetKVM
-    attachment. A CM5 keeps its MAC across a carrier-board swap, so
-    `88:a2:9e:51:a1:c7` and `192.168.6.203` are assumed to be unchanged.
+  - **Unchanged:** the MAC (`88:a2:9e:51:a1:c7`) and IP (`192.168.6.203`), because a
+    CM5's MAC lives on the compute module, not the carrier board, so no Unifi
+    reservation or Tinkerbell `Hardware` change followed. The Workshop Switch port
+    and `jetkvm-homelab-ctrl-3` attachment are also the same, since the new
+    baseboard went onto the existing cables.
 
 * **Moved `lab-ctrl-1` to a new Compute Blade dev board** (`baseboard`
   `cm4-io-base-b` / `waveshare` becomes `computeblade-dev` / `uptime-labs`
