@@ -11,6 +11,36 @@ tags:
 ---
 # Changelog
 
+## 2026-12-15
+
+* **Moved `lab-ctrl-1` to a new Compute Blade dev board** (`baseboard`
+  `cm4-io-base-b` / `waveshare` becomes `computeblade-dev` / `uptime-labs`
+  in `cfg/talos/nodes/lab-ctrl-1.yaml` and `docs/HARDWARE.md`). Its 128 GB
+  NVMe, the system disk, moved with it.
+  - **Order:** `etcd status` first (3 healthy members; `lab-ctrl-2` was the
+    leader, so no `forfeit-leadership` was needed), then `kubectl cordon` and
+    `kubectl drain --ignore-daemonsets --delete-emptydir-data`, then
+    `talosctl shutdown`. While it was off etcd ran on 2 of 3 members, so
+    `lab-ctrl-2` and `-3` were left alone and `talosctl` used
+    `-e 192.168.6.202`, not the node being swapped.
+  - **Longhorn's instance-manager PDB** (`minAvailable: 1`, 0 allowed
+    disruptions) would have blocked the drain. Cordoning first made Longhorn
+    remove it on its own, because `lab-ctrl-1` has no Longhorn disk and
+    held no engines or replicas (checked with
+    `kubectl -n longhorn get engines.longhorn.io,replicas.longhorn.io -o wide`).
+    The drain then completed without `--force`.
+  - **Result:** the node booted from the NVMe into the existing Talos install
+    (uptime 327 s at the check), `STATE`, `META` and `EPHEMERAL` all on
+    `nvme0n1`, etcd back at 3 members on the same raft index and term, and the
+    MAC `88:a2:9e:51:a3:0a` and IP `192.168.6.201` unchanged, so no Unifi
+    reservation or Tinkerbell `Hardware` change was needed. Uncordoned
+    afterwards.
+  - **Left as is:** the switch port and `jetkvm-homelab-ctrl-1` attachment
+    rows in `docs/HARDWARE.md`; update them if either moved.
+  - Seen on the way, not caused by this: the `vector` DaemonSet has been
+    `ContainerCreating` on all seven nodes for about a day (not yet
+    investigated).
+
 ## 2026-12-14
 
 * **Fix: `tuppr` stuck in `Pending` on the Talos v1.14.8 rollout.** After
