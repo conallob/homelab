@@ -214,7 +214,7 @@ the eMMC). One node at a time, with the other etcd members healthy and `kubectl 
 4. Apply the node's config with the NVMe install patch (`patch-cm5-controlplane-nvme-unattended.yaml`). Check `STATE` and
    `EPHEMERAL` are on `nvme0n1` (`talosctl get volumestatus`) before starting the next node.
 
-Not yet done for `lab-ctrl-2` or `lab-ctrl-3`: neither has an NVMe fitted (see [HARDWARE](HARDWARE.md)).
+Done for `lab-ctrl-1` and `lab-ctrl-3` (2026-12-15). Not yet done for `lab-ctrl-2`, which has no NVMe fitted (see [HARDWARE](HARDWARE.md)).
 
 ## Kubernetes API VIP
 
