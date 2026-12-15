@@ -32,6 +32,61 @@ tags:
     a second application can duplicate the SAN list; the worker build's endpoint and install-image
     patches are now no-ops, kept in the recipe so it builds from an older copy.
 
+* **Observability: Home Assistant core logs fixed, logs split by source**
+  (ADR [005](decisions/005-observability.md)).
+  - **Per-source GCS prefixes.** [Home-Assistant-Config#121](https://github.com/conallob/Home-Assistant-Config/pull/121)
+    writes each `log_source` to its own prefix
+    (`ha/woodlands/log_source=<source>/date=/hour=`). The 20 objects written
+    before that were moved into `log_source=remote_syslog/` with
+    `gcloud storage mv` after checking their contents: all were remote syslog,
+    none mixed.
+  - **Noise.** [#122](https://github.com/conallob/Home-Assistant-Config/pull/122)
+    removes the `console` sink (it echoed every event, remote syslog
+    included, into the add-on log that Home Assistant keeps) and drops
+    debug-level syslog and the gateway's `coredns` ad-block events, which
+    carry each client's IP, MAC and the domains they asked for.
+  - **Bug: the core log never reached GCS.**
+    - *Symptom:* no `log_source=home_assistant_core/` objects existed, and no
+      errors anywhere.
+    - *Root cause:* #120 read `/config/home-assistant.log`, which HAOS does
+      not write (the only match is a stale `home-assistant.log.fault`), and a
+      file source on a missing path is silent.
+    - *Fix:* [#124](https://github.com/conallob/Home-Assistant-Config/pull/124)
+      reads the host journal (`SYSLOG_IDENTIFIER=homeassistant`, confirmed
+      with `ha host logs --identifier homeassistant`) and joins traceback
+      lines with a `reduce` transform. Needs the Vector add-on's
+      `journald: true` and `journalctl`
+      ([hassio-addons#50](https://github.com/conallob/hassio-addons/pull/50),
+      0.62.0).
+  - **Bug: #124 failed to load.** The `reduce` option is `expire_after_ms`; I
+    wrote `expire_ms`. Vector logged `Configuration error` and aborted the
+    reload, so the running process kept its old config and only a restart
+    would have failed. Fixed in [#125](https://github.com/conallob/Home-Assistant-Config/pull/125).
+    The repo's CI does not read `vector/`, so the add-on log is the only check.
+  - **Backfill.** With no checkpoint, the journald source starts at the
+    beginning of the current boot, so the first run sent everything since the
+    host booted (the first object seen was dated 2026-12-11).
+  - **Decision: gzip stays.** zstd ([#123](https://github.com/conallob/Home-Assistant-Config/pull/123))
+    was closed unmerged: whether the GCS sink accepts `compression: zstd` was
+    never confirmed, and BigQuery cannot load zstd-compressed JSON from GCS.
+  - **Staged, not live:** other add-ons' logs as `home_assistant_apps`
+    (`vector/apps.yaml.disabled`), to be enabled once `journalctl` is
+    confirmed to read the host journal.
+  - **Service accounts, not applied.** An `infrastructure-as-code` branch adds
+    `ha-meadow-close-otel` and `homelab-logs`, makes `homelab-otel`
+    metrics-only, and gives each log writer its own prefix. It also adds the
+    missing dependency that caused the `grafana-reader` race
+    ([#41](https://github.com/conallob/infrastructure-as-code/issues/41)).
+    It has no PR because Scalr is at 49 of 50 free runs this month and a PR
+    plan plus a merge plan and apply would exceed it; see
+    [#42](https://github.com/conallob/infrastructure-as-code/pull/42) for the
+    run tracking. The Meadow Close site label `meadow-close` is an assumption.
+  - **Still to do:** revoke the old `home-assistant-taku` key; `syslog_udp`
+    logs about 2.5 `unable to parse input as valid syslog message` errors a
+    second from some sender that is not speaking syslog (a raw `socket` source
+    would capture it); the Cloudprober add-on fix still needs a version bump;
+    metrics remain off.
+
 * **Moved `lab-ctrl-1` to a new Compute Blade dev board** (`baseboard`
   `cm4-io-base-b` / `waveshare` becomes `computeblade-dev` / `uptime-labs`
   in `cfg/talos/nodes/lab-ctrl-1.yaml` and `docs/HARDWARE.md`). Its 128 GB
@@ -66,6 +121,62 @@ tags:
     investigated).
 
 ## 2026-12-14
+
+* **Observability: Home Assistant logs now flow to GCP** (ADR
+  [005](decisions/005-observability.md); [homelab#52](https://github.com/conallob/homelab/pull/52)
+  drafted it). Spent a day getting the Home Assistant tier's log path working:
+  - **Project and storage:** everything lands in `observability-494609`, not
+    the old `unix-logs-storage`. [infrastructure-as-code#39](https://github.com/conallob/infrastructure-as-code/pull/39)
+    adds the `taku-obs-logs` bucket (EU, Nearline after 14 days, delete after
+    365, write access limited to each writer's own prefix) and a
+    `grafana-reader` service account.
+    [#40](https://github.com/conallob/infrastructure-as-code/pull/40) lets the
+    Scalr service account apply in that project and drops an expired Meadow
+    Close Pub/Sub subscription (a `removed` block, so the real subscription
+    is left alone).
+  - **Home Assistant side:** the Vector add-on runs in `directory` mode on
+    `/config/vector`. [Home-Assistant-Config#118](https://github.com/conallob/Home-Assistant-Config/pull/118)
+    ships logs to GCS (`ha/woodlands/date=/hour=`) and Cloud Logging
+    (`home-assistant`); metrics are staged in `metrics.yaml.disabled`.
+    [#119](https://github.com/conallob/Home-Assistant-Config/pull/119) and
+    [#120](https://github.com/conallob/Home-Assistant-Config/pull/120) fix
+    and extend it (below). Every event carries `site`, `tier` and `log_source`
+    (`remote_syslog` or `home_assistant_core`).
+  - **Spike skipped, Alloy arm dropped.** `cfg/alloy-spike/` is removed (still
+    in git history). Whether Vector can scrape Prometheus metrics and encode
+    them as OTLP is **unproven**, and the Telemetry API needs an OAuth access
+    token that Vector can't mint from a service-account key, so metrics stay
+    off. The stopped Alloy add-on is the fallback.
+  - **Bugs, with root causes:**
+    - *Scalr 403s on the first apply.* The Scalr service account
+      (`scalr-workspaces`) was read-only by design, so creating the bucket and
+      service account failed. Fix: write roles on `observability-494609` only,
+      applied by hand from `gcp-bootstrap/` (which is local-only).
+    - *One IAM binding failed* ("Service account grafana-reader does not
+      exist"): IAM bindings refer to service accounts by email string, so
+      OpenTofu has no dependency edge and the binding raced the account's
+      creation. Left unapplied to save a Scalr run (48 of 50 used);
+      tracked in [infrastructure-as-code#41](https://github.com/conallob/infrastructure-as-code/issues/41).
+    - *Vector crash-looped* after #118: a disk buffer must be at least
+      268435488 bytes (256 MiB + 32) and the `cloud_logging` one was exactly
+      256 MiB, so the topology failed to build on every restart. Fixed in #119.
+    - *A reload aborted with `unknown field type`.* In directory mode Vector
+      loads every `*.json` file directly in the directory, and a
+      service-account key was briefly placed there. Keys belong in the `gcp/`
+      subdirectory, which is ignored.
+    - *No logs for hours despite a healthy Vector.* There was no input:
+      the only sources were syslog listeners on 514 and nothing sent to them.
+      #120 added the Home Assistant log file as a source (that file does not
+      exist on HAOS, so it never produced anything; see 2026-12-15). Separately, Vector
+      was listening on 511/udp instead of 514/udp (a config mistake); fixing
+      that let the Unifi devices' syslog through.
+  - **Still to do (the first two were done on 2026-12-15, below):** the `debug`-level noise from the access points is
+    shipped as-is and the `console` sink echoes every event to the add-on
+    log; both should be filtered. The `prometheus:` integration needs a
+    `filter:` before metrics are enabled. The Cloudprober add-on was crashing
+    at start on an `env_vars` parsing bug already fixed in `hassio-addons`
+    (`567dd4b`) but apparently not picked up (that commit didn't bump the add-on version,
+    so Home Assistant never offered an update). Not yet confirmed fixed.
 
 * **Fix: `tuppr` stuck in `Pending` on the Talos v1.14.8 rollout.** After
   [homelab-apps#128](https://github.com/conallob/homelab-apps/pull/128)
