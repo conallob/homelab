@@ -105,16 +105,42 @@ Alternative: VictoriaMetrics single node (lighter on CM4s). TODO: confirm.
 * Aggregator has a disk buffer on Longhorn.
 
 **Home Assistant implementation (live).** Vector add-on in `directory` mode,
-config in `Home-Assistant-Config/vector/`. Inputs: syslog on 514 (the Unifi
-devices) and `/config/home-assistant.log`. Every event gets `site`,
-`tier` and `log_source` (`remote_syslog` / `home_assistant_core`). Sinks: GCS
-bucket `taku-obs-logs` under `ha/woodlands/date=/hour=` (gzip, 5 minute / 10 MiB
+config in `Home-Assistant-Config/vector/`. Every event gets `site`, `tier` and
+`log_source`, and each `log_source` is written to its own GCS objects:
+
+| `log_source` | Input | State |
+|---|---|---|
+| `remote_syslog` | syslog on 514 (the Unifi devices) | live |
+| `home_assistant_core` | the host journal, `SYSLOG_IDENTIFIER=homeassistant`, tracebacks joined by a `reduce` transform | live (since 2026-12-15) |
+| `home_assistant_apps` | the host journal, other add-ons' containers | staged as `apps.yaml.disabled` |
+
+Sinks: GCS bucket `taku-obs-logs` under
+`ha/woodlands/log_source=<source>/date=/hour=` (gzip, 5 minute / 10 MiB
 batches, 512 MiB disk buffer; Nearline after 14 days, deleted after 365) and
-Cloud Logging log `home-assistant`. Gotchas: a disk buffer must be at least
-268435488 bytes; in directory mode every `*.json`/`*.yaml` directly in the
-directory is loaded as config (keys live in a `gcp/` subdirectory); and
-nothing is shipped unless a source is fed. Open: filter `debug` noise and the
-`console` sink.
+Cloud Logging log `home-assistant`. Debug-level remote syslog and the gateway's
+DNS ad-block log (`coredns`, which carries client IP/MAC and domains) are
+dropped before either sink, and there is no `console` sink, because the add-on
+log is kept and shown by Home Assistant.
+
+Gotchas:
+
+* A disk buffer must be at least 268435488 bytes.
+* In directory mode every `*.json`/`*.yaml` directly in the directory is loaded
+  as config (keys live in a `gcp/` subdirectory).
+* Nothing is shipped unless a source is fed.
+* **HAOS does not write `/config/home-assistant.log`**, so a file source for
+  the core log never produces anything; read the journal instead. That needs
+  the add-on's `journald: true` and `journalctl` in the image (Vector add-on
+  0.62.0+).
+* A journald source with no checkpoint starts at the beginning of the current
+  boot, so the first run backfills everything since boot.
+* Vector validates a transform's fields when the config loads, and an unknown
+  one aborts the reload: the running process keeps the old config and the next
+  restart fails. Watch the add-on log for `Configuration error` after each
+  change (CI does not read `vector/`).
+
+gzip stays. zstd was tried and dropped: whether the GCS sink accepts it was
+never confirmed, and BigQuery cannot load zstd-compressed JSON from GCS.
 * To our knowledge Vector has no BigQuery sink; BigQuery is reached by
   loading GCS objects or by a Cloud Logging sink to a linked dataset. TODO:
   verify against the Vector version in use.
@@ -128,9 +154,15 @@ aggregator is an optional second destination. TODO: confirm both sinks.
 
 ### D5. Isolation between tiers
 
-* Separate service accounts: `ha-otel-writer`, `homelab-otel`,
-  `grafana-reader` (all in `observability-494609`); each writer can write only
-  its own prefix/series.
+* Separate service accounts in `observability-494609`: `ha-otel-writer`
+  (Taku Home Assistant), `ha-meadow-close-otel` (Meadow Close Home Assistant),
+  `homelab-otel` (homelab metrics only), `homelab-logs` (homelab logs only) and
+  `grafana-reader`; each log writer can write only its own prefix
+  (`ha/woodlands/`, `ha/meadow-close/`, `homelab/`). The older
+  `home-assistant-taku` (Logs Writer only) is superseded by `ha-otel-writer`;
+  its key should be revoked. The new accounts are on an
+  `infrastructure-as-code` branch, **not yet applied**: a Scalr plan and apply
+  would use the last of this month's free runs.
 * Every series and log line carries `site` and `tier`.
 * HA alerts, and "homelab heartbeat missing", are evaluated in GCP, never in
   the cluster or in a Grafana that runs there.

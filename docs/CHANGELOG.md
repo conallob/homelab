@@ -11,6 +11,63 @@ tags:
 ---
 # Changelog
 
+## 2026-12-15
+
+* **Observability: Home Assistant core logs fixed, logs split by source**
+  (ADR [005](decisions/005-observability.md)).
+  - **Per-source GCS prefixes.** [Home-Assistant-Config#121](https://github.com/conallob/Home-Assistant-Config/pull/121)
+    writes each `log_source` to its own prefix
+    (`ha/woodlands/log_source=<source>/date=/hour=`). The 20 objects written
+    before that were moved into `log_source=remote_syslog/` with
+    `gcloud storage mv` after checking their contents: all were remote syslog,
+    none mixed.
+  - **Noise.** [#122](https://github.com/conallob/Home-Assistant-Config/pull/122)
+    removes the `console` sink (it echoed every event, remote syslog
+    included, into the add-on log that Home Assistant keeps) and drops
+    debug-level syslog and the gateway's `coredns` ad-block events, which
+    carry each client's IP, MAC and the domains they asked for.
+  - **Bug: the core log never reached GCS.**
+    - *Symptom:* no `log_source=home_assistant_core/` objects existed, and no
+      errors anywhere.
+    - *Root cause:* #120 read `/config/home-assistant.log`, which HAOS does
+      not write (the only match is a stale `home-assistant.log.fault`), and a
+      file source on a missing path is silent.
+    - *Fix:* [#124](https://github.com/conallob/Home-Assistant-Config/pull/124)
+      reads the host journal (`SYSLOG_IDENTIFIER=homeassistant`, confirmed
+      with `ha host logs --identifier homeassistant`) and joins traceback
+      lines with a `reduce` transform. Needs the Vector add-on's
+      `journald: true` and `journalctl`
+      ([hassio-addons#50](https://github.com/conallob/hassio-addons/pull/50),
+      0.62.0).
+  - **Bug: #124 failed to load.** The `reduce` option is `expire_after_ms`; I
+    wrote `expire_ms`. Vector logged `Configuration error` and aborted the
+    reload, so the running process kept its old config and only a restart
+    would have failed. Fixed in [#125](https://github.com/conallob/Home-Assistant-Config/pull/125).
+    The repo's CI does not read `vector/`, so the add-on log is the only check.
+  - **Backfill.** With no checkpoint, the journald source starts at the
+    beginning of the current boot, so the first run sent everything since the
+    host booted (the first object seen was dated 2026-12-11).
+  - **Decision: gzip stays.** zstd ([#123](https://github.com/conallob/Home-Assistant-Config/pull/123))
+    was closed unmerged: whether the GCS sink accepts `compression: zstd` was
+    never confirmed, and BigQuery cannot load zstd-compressed JSON from GCS.
+  - **Staged, not live:** other add-ons' logs as `home_assistant_apps`
+    (`vector/apps.yaml.disabled`), to be enabled once `journalctl` is
+    confirmed to read the host journal.
+  - **Service accounts, not applied.** An `infrastructure-as-code` branch adds
+    `ha-meadow-close-otel` and `homelab-logs`, makes `homelab-otel`
+    metrics-only, and gives each log writer its own prefix. It also adds the
+    missing dependency that caused the `grafana-reader` race
+    ([#41](https://github.com/conallob/infrastructure-as-code/issues/41)).
+    It has no PR because Scalr is at 49 of 50 free runs this month and a PR
+    plan plus a merge plan and apply would exceed it; see
+    [#42](https://github.com/conallob/infrastructure-as-code/pull/42) for the
+    run tracking. The Meadow Close site label `meadow-close` is an assumption.
+  - **Still to do:** revoke the old `home-assistant-taku` key; `syslog_udp`
+    logs about 2.5 `unable to parse input as valid syslog message` errors a
+    second from some sender that is not speaking syslog (a raw `socket` source
+    would capture it); the Cloudprober add-on fix still needs a version bump;
+    metrics remain off.
+
 ## 2026-12-14
 
 * **Observability: Home Assistant logs now flow to GCP** (ADR
@@ -57,10 +114,11 @@ tags:
       subdirectory, which is ignored.
     - *No logs for hours despite a healthy Vector.* There was no input:
       the only sources were syslog listeners on 514 and nothing sent to them.
-      #120 added the Home Assistant log file as a source. Separately, Vector
+      #120 added the Home Assistant log file as a source (that file does not
+      exist on HAOS, so it never produced anything; see 2026-12-15). Separately, Vector
       was listening on 511/udp instead of 514/udp (a config mistake); fixing
       that let the Unifi devices' syslog through.
-  - **Still to do:** the `debug`-level noise from the access points is
+  - **Still to do (the first two were done on 2026-12-15, below):** the `debug`-level noise from the access points is
     shipped as-is and the `console` sink echoes every event to the add-on
     log; both should be filtered. The `prometheus:` integration needs a
     `filter:` before metrics are enabled. The Cloudprober add-on was crashing
