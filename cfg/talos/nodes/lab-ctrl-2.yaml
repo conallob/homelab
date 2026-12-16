@@ -6,8 +6,8 @@ labels:
   lab.taku.ie/ram: 16gb
   lab.taku.ie/emmc: 64gb
   lab.taku.ie/nvme: 128gb
-  lab.taku.ie/baseboard: cm4-io-base-b
-  lab.taku.ie/baseboard-manufacturer: waveshare
+  lab.taku.ie/baseboard: computeblade-dev
+  lab.taku.ie/baseboard-manufacturer: uptime-labs
   # Out-of-band connectivity (see docs/HARDWARE.md "Node Labels"): the
   # planned 8-port UART console server isn't built yet, so uart-console is
   # "false" on every node for now. kvm-hostname is "none" unless a JetKVM
