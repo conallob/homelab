@@ -1,5 +1,8 @@
 #!ipxe
 
+# VESTIGIAL (2026-12-16): nothing serves this any more; PXE is Tinkerbell's smee in the cluster
+# (docs/decisions/000-provisioning.md). Kept for history.
+
 # Written by Claude 4 Sonnet, with the prompt
 # ```
 # Write an ipxe script to PXE boot raspberry pi compute module 4s, then  perform

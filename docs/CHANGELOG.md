@@ -13,6 +13,24 @@ tags:
 
 ## 2026-12-16
 
+* **The console server (`192.168.6.254`) will only serve `ser2net`.** It is waiting
+  to be reinstalled, and once the cluster is bootstrapped it just exposes each
+  node's UART. It no longer runs dnsmasq (DHCP/TFTP for PXE) and it is not the
+  Talos log receiver.
+  - **Why:** it is the one machine meant to keep working when the cluster does
+    not, so it should carry nothing the cluster depends on. PXE is already
+    Tinkerbell's smee, in the cluster.
+  - **Tradeoffs:** provisioning a node from scratch now needs a node running
+    smee (`lab-ctrl-3`), and node service logs no longer survive a cluster
+    outage, because the ADR 005 D4 plan of a receiver on this machine is
+    dropped for the in-cluster agent and aggregator path. For a dead cluster
+    the fallbacks are `rpiboot`, `ser2net` and the JetKVMs. PXE-booting a real
+    CM4 or CM5 through smee on `lab-ctrl-3` is **not yet verified**, and CM5
+    netboot still fails (2026-11-28).
+  - **Docs updated:** `CLAUDE.md` (provisioning flow, network table, smee node),
+    `docs/SOFTWARE.md`, `docs/decisions/000-provisioning.md` and `005`
+    (D4); `cfg/dnsmasq.conf` and `cfg/compute-blade.ipxe` are marked vestigial.
+
 * **Moved `lab-ctrl-2` to a new Compute Blade dev board, with a new 128 GB NVMe
   (`INTEL SSDPEKKW128G7`) as its system disk**, so all three control planes now
   run from their NVMe ([homelab#63](https://github.com/conallob/homelab/pull/63)
