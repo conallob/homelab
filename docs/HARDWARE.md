@@ -96,12 +96,10 @@ segment, VLAN 5, whose CM4s sit on the Shack Switch). It moved from `lab-ctrl-2`
 Workshop Switch, which carries VLAN 5 like the Shack Switch. Moving smee means flipping this label on the old and
 new node, not editing the chart.
 
-`lab-ctrl-1` and `lab-ctrl-3` run from their NVMe (`lab-ctrl-3` since 2026-12-15, on a new 128 GB `SK900-128GB`). `lab-ctrl-2`
-currently has **no NVMe fitted** and runs from its eMMC, though its file still says `nvme: 128gb`: its drive was pulled (the image
-on both disks was a trap). Fitting a
+All three control planes run from their NVMe (`lab-ctrl-1`; `lab-ctrl-3` since 2026-12-15, on a new 128 GB `SK900-128GB`; `lab-ctrl-2` since 2026-12-16, on a new 128 GB `INTEL SSDPEKKW128G7`). Fitting a
 drive means following Phase 2 in [BOOTSTRAPPING](BOOTSTRAPPING.md), not dropping a blank drive in.
 
-The eMMCs on `lab-ctrl-1` and `lab-ctrl-3` are **deliberately left blank** (checked 2026-12-15: `get discoveredvolumes` shows only
+The eMMCs on all three control planes are **deliberately left blank** (`lab-ctrl-1` and `lab-ctrl-3` checked 2026-12-15, `lab-ctrl-2` wiped by its reset on 2026-12-16: `get discoveredvolumes` shows only
 the bare 62 GB disk and `boot0`/`boot1`, no partitions). Nothing needs them, and the options were weighed and rejected:
 a Longhorn disk would wear the eMMC with replica rebuilds and would put replicas on the control planes, which brings back the
 instance-manager PDB that the drains of both nodes avoided; a scratch `UserVolumeConfig` has no consumer that benefits (the ARC

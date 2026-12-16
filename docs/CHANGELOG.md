@@ -11,6 +11,75 @@ tags:
 ---
 # Changelog
 
+## 2026-12-16
+
+* **Moved `lab-ctrl-2` to a new Compute Blade dev board, with a new 128 GB NVMe
+  (`INTEL SSDPEKKW128G7`) as its system disk**, so all three control planes now
+  run from their NVMe ([homelab#63](https://github.com/conallob/homelab/pull/63)
+  for the labels). Same Phase 2 procedure as `lab-ctrl-3`
+  (2026-12-15 below); the differences are what mattered.
+  - **It held three jobs, so the order was different.** `lab-ctrl-2` was the
+    etcd leader, the API VIP (`192.168.6.6`) holder and the only `smee` node.
+    `etcd forfeit-leadership` moved the leader to `lab-ctrl-1` (term 24 to 25)
+    before the cordon; the VIP failed over by itself on shutdown; and `smee`
+    was moved first (below). Longhorn held no engines or replicas on the node,
+    and its instance-manager PDB was gone after the cordon, so the drain needed
+    no `--force`. While it was off etcd ran on 2 of 3 members.
+  - **Procedure:** zeroed the new NVMe's first 1 GiB and last ~64 MiB on a Mac
+    (the tail `dd` ends in `short write ... Input/output error`, which is just
+    the end of the device; both ends read back as zeros), wrote the v1.14.8
+    `metal-arm64.raw.xz` (2,355,101,696 bytes, the same as for `lab-ctrl-3`),
+    swapped the board, booted from the eMMC, checked the NVMe's `BOOT` was `xfs`,
+    then `reset --graceful --wipe-mode system-disk --reboot`, `kubectl delete node`,
+    `get systemdisk --insecure` reporting `nvme0n1`, and one `apply-config` with
+    `patch-cm5-controlplane-nvme-unattended.yaml`. `STATE`, `EPHEMERAL` and
+    `META` all landed on `nvme0n1`; the new etcd member was promoted from learner
+    on its own and the node was `Ready` about a minute after the apply.
+  - **A wrong inference, and the check that replaced it.** After the swap the node
+    reported `META` on the eMMC and its NVMe `META` partition was blank, unlike
+    `lab-ctrl-3`'s; GRUB then showed a two-version menu (v1.14.7 and v1.14.8),
+    which only an upgraded disk has. That read as "the firmware booted the eMMC
+    again, and the NVMe may not boot at all", which would have left a wiped node
+    with nothing to boot. It was wrong. The firmware's own record,
+    `/proc/device-tree/chosen/bootloader/boot-mode`, read `0x00000006` (NVMe).
+    The most likely cause of the misleading signs, **not proven**, is the same
+    image on both disks: GRUB's search by UUID finds the eMMC's `BOOT` partition
+    first and reads its `grub.cfg`, and Talos keeps the eMMC's `META`. The wipe
+    removes the ambiguity, since only the NVMe's `BOOT` is left. Phase 2 in
+    [BOOTSTRAPPING](BOOTSTRAPPING.md) now checks `boot-mode` before wiping.
+  - **Why it mattered here more than on `lab-ctrl-3`:** `lab-ctrl-2`'s
+    2026-11-28 entry records the firmware reaching the NVMe, showing the U-Boot
+    splash, then resetting. The v1.14.8 PCIe and GRUB patches should have ended
+    that; this swap is the first evidence that they did on this board.
+  - **Not tested:** PXE. CM5 netboot is still the `NETBOOT init failed` of
+    2026-11-28, and `smee` was not exercised from its new node (see below).
+
+* **Moved `tinkerbell-smee` from `lab-ctrl-2` to `lab-ctrl-3`**
+  ([homelab#64](https://github.com/conallob/homelab/pull/64),
+  [homelab-apps#157](https://github.com/conallob/homelab-apps/pull/157), a
+  comment only), so draining `lab-ctrl-2` no longer takes PXE and the `192.168.7.67`
+  VIP down. It is a label flip: the chart selects on `lab.taku.ie/tinkerbell-smee`.
+  - **Tradeoff:** the old node file said smee could not live on `lab-ctrl-3`
+    because it is on the Workshop Switch, not the CM4s' Shack Switch. The user
+    confirmed both switches carry VLAN 5. A capture on `lab-ctrl-3`'s port showed
+    frames from a CM4 (`lab-node-2`, `d8:3a:dd:...`) arriving there, but not a CM4's own
+    broadcast, and no CM4 was PXE-booted through the new node, so DHCP from a CM4
+    to smee on the Workshop Switch is **not yet confirmed**. The node file's
+    comment says so.
+  - **A label change does not move a running pod.** `nodeSelector` is read only
+    at scheduling time, so after both labels were patched live the pod stayed on
+    `lab-ctrl-2`. `kubectl -n tinkerbell rollout restart deploy/tinkerbell`
+    moved it; the init container created `macvlan0` on `end0` on `lab-ctrl-3`
+    (`mode bridge`, `127.1.1.1/32`) and the pod went `Running`.
+  - **Seen on the way:** the first `kubectl logs` against a pod on `lab-ctrl-3` failed
+    with `Authorization error (user=apiserver-kubelet-client ...)`. The
+    kubelet's own log showed its `SubjectAccessReview` `POST` to KubePrism
+    (`127.0.0.1:7445`) ending in `unexpected EOF` after hours without a
+    request; the retry worked and `lab-node-1` was never affected. Probably a
+    stale keep-alive connection, not confirmed. The pile of `Unauthorized`
+    lines in the same log were all from the node's first minute, before its
+    certificates rotated.
+
 ## 2026-12-15
 
 * **Brought the 1Password vault copies up to date** (`talos/20260920/controlplane.yaml`,

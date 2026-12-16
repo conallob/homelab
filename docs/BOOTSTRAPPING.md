@@ -118,9 +118,8 @@ etcd runs on it. That is a deliberate stopgap: eMMC wears under etcd's fsync loa
 **Why the order matters.** The v1.14.7 image's GRUB looks for its config on `hd0` only. With a blank or different NVMe
 fitted, the NVMe can be `hd0` and the node stops at `grub>` (see [CHANGELOG](CHANGELOG.md) 2026-11-30). A build containing
 [talos-builder#11](https://github.com/conallob/talos-builder/pull/11) fixes that. Until one is flashed:
-* `lab-ctrl-3` stays with **no NVMe fitted**.
-* `lab-ctrl-2` has the image on both its eMMC and its NVMe, so labels and UUIDs are duplicated and Talos could pick either
-  as its system disk. Reflash its eMMC from a #11 build and wipe the NVMe before joining it.
+This no longer applies: the v1.14.8 build has the fix, and all three control planes now run from their NVMe (`lab-ctrl-1` and
+`lab-ctrl-3` on 2026-12-15, `lab-ctrl-2` on 2026-12-16). Keep the rule for any build older than v1.14.8 and for a blank NVMe.
 
 ### Phase 1: join on the eMMC
 
@@ -207,14 +206,20 @@ Worked out on `lab-ctrl-1` (it joined on the eMMC with the image on both disks, 
 the eMMC). One node at a time, with the other etcd members healthy and `kubectl get nodes` all `Ready`:
 
 1. **Put the image on the NVMe first, on your Mac** (in a known-good enclosure, drive flat and screwed down), and fit it. Do
-   not fit a blank NVMe: on a build without the UUID patch it can be numbered `hd0` and stop the node at `grub>`.
+   not fit a blank NVMe: on a build without the UUID patch it can be numbered `hd0` and stop the node at `grub>`. Boot the
+   node (it still boots from the eMMC image) and check the firmware really booted the NVMe, since the eMMC is about to be
+   wiped: `talosctl -e <other-cp-ip> -n <node-ip> read /proc/device-tree/chosen/bootloader/boot-mode | xxd` should end in `06`
+   (NVMe; `01` is SD/eMMC, `02` network). Do not infer it from `META` or the GRUB menu: with the same image on both disks
+   Talos can keep using the eMMC's `META` and GRUB can read the eMMC's `grub.cfg` (a two-version menu) even though the
+   firmware booted the NVMe, as on `lab-ctrl-2`. Also check `get discoveredvolumes | grep -E 'nvme|BOOT'` shows the NVMe's
+   `BOOT` as `xfs`.
 2. `talosctl -e <other-cp-ip> -n <node-ip> reset --graceful --wipe-mode system-disk --reboot`. The node leaves etcd, wipes the
    eMMC completely, and reboots onto the NVMe.
 3. `kubectl delete node <name>`, then check `talosctl get systemdisk --insecure -n <node-ip>` reports `nvme0n1`.
 4. Apply the node's config with the NVMe install patch (`patch-cm5-controlplane-nvme-unattended.yaml`). Check `STATE` and
    `EPHEMERAL` are on `nvme0n1` (`talosctl get volumestatus`) before starting the next node.
 
-Done for `lab-ctrl-1` and `lab-ctrl-3` (2026-12-15). Not yet done for `lab-ctrl-2`, which has no NVMe fitted (see [HARDWARE](HARDWARE.md)).
+Done for all three control planes: `lab-ctrl-1` and `lab-ctrl-3` on 2026-12-15, `lab-ctrl-2` on 2026-12-16 (see [CHANGELOG](CHANGELOG.md)).
 
 ## Kubernetes API VIP
 
