@@ -15,11 +15,10 @@ labels:
   lab.taku.ie/uart-console: "false"
   lab.taku.ie/kvm-hostname: jetkvm-homelab-ctrl-2
   # Which node smee's DHCP/PXE responder (apps/tinkerbell in homelab-apps)
-  # is pinned to -- it needs a macvlan listener on the same physical L2
-  # segment as the CM4 lab nodes, which this node (Shack Switch) has.
-  # "true" on exactly one node; move it here instead of editing the
-  # chart's nodeSelector when it needs to move again.
-  lab.taku.ie/tinkerbell-smee: "true"
+  # is pinned to -- see lab-ctrl-3.yaml, which holds "true". Moved off this
+  # node on 2026-12-16 ahead of its board swap and move to an NVMe, so that
+  # drain no longer takes PXE down.
+  lab.taku.ie/tinkerbell-smee: "false"
 ---
 apiVersion: v1alpha1
 kind: HostnameConfig
