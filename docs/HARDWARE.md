@@ -60,7 +60,7 @@ tags:
 The MAC belongs to the CM4 module, not the blade. During the 2026-09 mass reflash, the CM4s from port 3 and port 5 swapped blades: `51:bd` now runs as `lab-node-3` (192.168.6.103). Ports 5 and 6 swapped again since (confirmed live in the Unifi controller: the board at port 5 self-reports hostname `lab-node-6`): `50:45` now runs as `lab-node-5` (192.168.6.105), `54:0e` as `lab-node-6` (192.168.6.106).
 
 This is the "Shack Switch" (MAC `0c:ea:14:64:fb:8f`) — the **Switch Port** column above is also the PoE port each node's remote power control uses: `lab-node-<N>` → port `<N>`, via [conallob/unifi-power-controller](https://github.com/conallob/unifi-power-controller), deployed as `apps/unifi-power-controller` in [homelab-apps](https://github.com/conallob/homelab-apps) and registered as each node's Tinkerbell BMC (see [CHANGELOG](CHANGELOG.md) 2026-11-13). Keep this table and that project's `nodes:` config in sync if a port mapping ever changes.
-| lab-ctrl-1 |               | `88:a2:9e:51:a3:0a`  | Compute Blade - Dev          | CM5016064         |
+| lab-ctrl-1 | Workshop Switch (port not recorded) | `88:a2:9e:51:a3:0a`  | Compute Blade - Dev          | CM5016064         |
 | lab-ctrl-2 | Shack Switch port 7 | `88:a2:9e:51:9c:76`  | Compute Blade - Dev          | CM5016064         |
 | lab-ctrl-3 | Workshop Switch port 18 | `88:a2:9e:51:a1:c7`  | Compute Blade - Dev          | CM5016064         |
 | ctrl-plane-temp |            |                      | Raspberry Pi 5 Model B 8GB   | RPi5 (temporary)  |
@@ -82,8 +82,8 @@ Each node carries hardware-flavour labels under the `lab.taku.ie/` prefix, set b
 | lab-node-3 | `cm4` | `8gb` | `32gb` | `1tb`  | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    | `false`            |
 | lab-node-4 | `cm4` | `8gb` | `32gb` | `none` | `computeblade-basic` | `uptime-labs`            | `false`        | `none`                    | `false`            |
 | lab-ctrl-1 | `cm5` | `16gb` | `64gb` | `128gb`| `computeblade-dev`   | `uptime-labs`            | `false`        | `jetkvm-homelab-ctrl-1`   | `false`            |
-| lab-ctrl-2 | `cm5` | `16gb` | `64gb` | `128gb`| `computeblade-dev`   | `uptime-labs`            | `false`        | `jetkvm-homelab-ctrl-2`   | `true`             |
-| lab-ctrl-3 | `cm5` | `16gb` | `64gb` | `128gb`| `computeblade-dev`   | `uptime-labs`            | `false`        | `jetkvm-homelab-ctrl-3`   | `false`            |
+| lab-ctrl-2 | `cm5` | `16gb` | `64gb` | `128gb`| `computeblade-dev`   | `uptime-labs`            | `false`        | `jetkvm-homelab-ctrl-2`   | `false`            |
+| lab-ctrl-3 | `cm5` | `16gb` | `64gb` | `128gb`| `computeblade-dev`   | `uptime-labs`            | `false`        | `jetkvm-homelab-ctrl-3`   | `true`             |
 
 Values are measured from each node (`talosctl get disks`, `memorymodules`), except `uart-console`, `kvm-hostname` and
 `tinkerbell-smee`, which track out-of-band connectivity and workload placement rather than hardware: `uart-console` is
@@ -92,7 +92,9 @@ actually built, `kvm-hostname` is `none` unless a JetKVM device is attached (see
 `kubectl get nodes -l lab.taku.ie/kvm-hostname!=none` -- and `tinkerbell-smee` is `true` on exactly one node, the one
 `apps/tinkerbell` in [homelab-apps](https://github.com/conallob/homelab-apps) pins smee's DHCP/PXE responder to via
 `nodeSelector: {lab.taku.ie/tinkerbell-smee: "true"}` (it needs a macvlan listener on the CM4 lab nodes' own L2
-segment, the Shack Switch). Moving smee means flipping this label on the old and new node, not editing the chart.
+segment, VLAN 5, whose CM4s sit on the Shack Switch). It moved from `lab-ctrl-2` to `lab-ctrl-3` on 2026-12-16; `lab-ctrl-3` is on the
+Workshop Switch, which carries VLAN 5 like the Shack Switch. Moving smee means flipping this label on the old and
+new node, not editing the chart.
 
 `lab-ctrl-1` and `lab-ctrl-3` run from their NVMe (`lab-ctrl-3` since 2026-12-15, on a new 128 GB `SK900-128GB`). `lab-ctrl-2`
 currently has **no NVMe fitted** and runs from its eMMC, though its file still says `nvme: 128gb`: its drive was pulled (the image
