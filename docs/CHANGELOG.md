@@ -13,6 +13,19 @@ tags:
 
 ## 2026-12-17
 
+* **Drafted Workload Identity Federation for the homelab log aggregator,
+  to run in January.** [conallob/homelab-apps#158](https://github.com/conallob/homelab-apps/pull/158)
+  (Vector 0.64.0, projected token, `external_account` config; removes the
+  ExternalSecret and the 1Password item) and a commit on the
+  `infrastructure-as-code` branch (pool, OIDC provider, impersonation of
+  `homelab-logs` by the aggregator's service account only, `sts` API). Not
+  applied or run anywhere. Open: `gcp/homelab-jwks.json` is a placeholder that
+  makes the plan fail on purpose until the cluster's JWKS is fetched, and the
+  issuer (`https://192.168.6.6:6443`) is assumed from the cluster endpoint, not
+  read from the cluster. The hand-made key route (above) gets logs flowing
+  until then. Home Assistant keeps key files: no identity provider to federate
+  from.
+
 * **Meadow Close's first Cloud Logging writes were refused (HTTP 403,
   `Forbidden`).** Seen in the Vector add-on log on `cloud_logging_apps`; the
   batch is dropped, since a 403 is not retried. **Cause: the key in
