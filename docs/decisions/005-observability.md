@@ -138,8 +138,17 @@ a service account key from `credentials_path`. Since 0.63.0 it also accepts a
 Workload Identity Federation (`external_account`) file and refreshes the token
 itself (Vector docs for the GCS sink; confirmed in `src/gcp.rs`, which has no
 `external_account` in 0.62.0). For the aggregator that would remove the key and
-the 1Password item, if GCP can trust the cluster's service-account tokens (the
-Talos issuer must be reachable from Google): unverified, a follow-up. HA has no
+the 1Password item. **Drafted, not applied:** the aggregator authenticates
+by trading its Kubernetes service account token at Google's STS and then
+impersonating `homelab-logs`, whose roles do not change
+([homelab-apps#158](https://github.com/conallob/homelab-apps/pull/158), merge
+after the Terraform). The API server is on a private address, so Google cannot
+fetch its keys: the provider is given the cluster's public JWKS instead
+(`infrastructure-as-code` `gcp/workload_identity.tf`, applied in January). That
+couples GCP to the cluster's signing key and issuer (`iss` must equal the
+provider's issuer, assumed `https://192.168.6.6:6443` and unchecked), so a key
+rotation or an endpoint change breaks log shipping until the JWKS is
+re-uploaded. HA has no
 identity provider to federate from, so HA keeps keys. Using WIF anywhere needs
 the Vector add-on bumped past 0.62.0 first.
 
