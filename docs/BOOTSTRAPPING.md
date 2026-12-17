@@ -2,7 +2,7 @@
 
 ## Fix the Boot Order on each CM4 and CM5
 
-`BOOT_ORDER=0xf21` = PXE first, eMMC fallback, loop (nibbles read right-to-left: `1`=eMMC, `2`=network/PXE, `f`=restart sequence). All nodes use onboard eMMC for the OS install; NVMe (CM4 only) is excluded from the boot order intentionally.
+The CM5 control planes use `BOOT_ORDER=0xf162` = PXE first, then NVMe, then eMMC, then loop (nibbles read right-to-left: `2`=network/PXE, `6`=NVMe, `1`=SD/eMMC, `f`=restart). They run Talos from NVMe and leave the eMMC blank. The CM4 workers boot from eMMC; their live `BOOT_ORDER` has not been re-read (the older `0xf21` below is the documented intent, unverified). Read the live value with `boot-mode` (`/proc/device-tree/chosen/bootloader/boot-mode`: `01` SD/eMMC, `02` network, `06` NVMe).
 
 ### CM4
 
@@ -18,7 +18,7 @@
 > See https://github.com/raspberrypi/usbboot#building
 
 1. Fit the nRPIBOOT jumper, connect USB slave port, power on
-2. `cd usbboot/` and set `BOOT_ORDER=0xf21` in `recovery5/boot.conf`
+2. `cd usbboot/` and set `BOOT_ORDER=0xf162` in `recovery5/boot.conf`
 3. Flash: `sudo ./rpiboot -d recovery5/`
 
 ## Installing the CM4 Modules for Kubernetes
