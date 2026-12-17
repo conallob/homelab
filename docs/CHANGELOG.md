@@ -21,13 +21,20 @@ tags:
   planned `ha-meadow-close-otel` (and `homelab-logs`) do not exist yet:
   `gcloud iam service-accounts list` shows neither, and `gcloud projects
   add-iam-policy-binding` for the first failed with "does not exist". The old
-  account is not in `infrastructure-as-code` and its roles were not read, so
-  why it cannot write to Cloud Logging is inferred (it lacks
-  `roles/logging.logWriter`), not checked. My first guess, a missing role on
+  account is not in `infrastructure-as-code`, and a role query against the
+  project returned nothing: it holds no project roles, so it has nothing that
+  lets it write to Cloud Logging. My first guess, a missing role on
   `ha-meadow-close-otel`, was wrong: there was no such account to bind.
-  **Fix:** create `ha-meadow-close-otel` and `homelab-logs`, grant each
-  `logging.logWriter` and a prefix-scoped `objectCreator`, make new keys, replace
-  the file, and revoke the old account's key.
+  **Fix, in progress:** both accounts were created by hand on 2026-12-17 with
+  `logging.logWriter` on the project and `objectCreator` on `taku-obs-logs`
+  limited to `ha/meadow-close/` and `homelab/` (condition titles
+  `ha-meadow-close-prefix-only`, `homelab-prefix-only`, as in the Terraform).
+  Still to do: make a key for each, replace the file at Meadow Close, put the
+  other in the 1Password item `vector/gcp-logging`, and revoke the old
+  account's key. Until Terraform lands, two older bindings are broader than
+  the design: `ha-otel-writer` can create objects under all of `ha/` (so also
+  `ha/meadow-close/`), and `homelab-otel` under `homelab/`. In January,
+  check the plan for a conflict with the hand-made bindings before applying.
 
 * Moved `lab-node-1`'s CM4 and its NVMe from a ComputeBlade-dev to a
   ComputeBlade-basic, to investigate why `lab-node-5` won't install. Cordoned
