@@ -15,11 +15,16 @@ tags:
 
 * **Meadow Close's first Cloud Logging writes were refused (HTTP 403,
   `Forbidden`).** Seen in the Vector add-on log on `cloud_logging_apps`; the
-  batch is dropped, since a 403 is not retried. **Cause not confirmed.** The likely
-  one: the hand-made `ha-meadow-close-otel` account lacked `roles/logging.logWriter`
-  on the project, which Cloud Logging needs (the GCS role is prefix-scoped
-  and separate). Other suspects: the wrong key in `credentials.json`, or the role
-  granted on the wrong resource. Check the account's project roles first.
+  batch is dropped, since a 403 is not retried. **Cause: the service account
+  `ha-meadow-close-otel` does not exist yet.** `gcloud projects
+  add-iam-policy-binding` for it failed with "Service account ... does not
+  exist", and its role query returned nothing. So the key in
+  `/config/vector/gcp/credentials.json` belongs to some other account that
+  cannot write logs (which one is not yet known). My first guess, a missing
+  `roles/logging.logWriter` binding, was wrong: there was no account to bind.
+  **Fix:** create the account (ID `ha-meadow-close-otel`, project
+  `observability-494609`), grant `logging.logWriter` and the prefix-scoped
+  `objectCreator`, make a new key and replace the file.
 
 * Moved `lab-node-1`'s CM4 and its NVMe from a ComputeBlade-dev to a
   ComputeBlade-basic, to investigate why `lab-node-5` won't install. Cordoned
