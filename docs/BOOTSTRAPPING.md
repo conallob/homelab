@@ -2,7 +2,7 @@
 
 ## Fix the Boot Order on each CM4 and CM5
 
-The CM5 control planes use `BOOT_ORDER=0xf162` = PXE first, then NVMe, then eMMC, then loop (nibbles read right-to-left: `2`=network/PXE, `6`=NVMe, `1`=SD/eMMC, `f`=restart). They run Talos from NVMe and leave the eMMC blank. The CM4 workers boot from eMMC; their live `BOOT_ORDER` has not been re-read (the older `0xf21` below is the documented intent, unverified). Read the live value with `boot-mode` (`/proc/device-tree/chosen/bootloader/boot-mode`: `01` SD/eMMC, `02` network, `06` NVMe).
+The CM5 control planes use `BOOT_ORDER=0xf162` = PXE first, then NVMe, then eMMC, then loop (nibbles read right-to-left: `2`=network/PXE, `6`=NVMe, `1`=SD/eMMC, `f`=restart). They run Talos from NVMe and leave the eMMC blank. The CM4 workers boot from eMMC: `lab-node-1` read `boot-mode` `0x1` on 2026-12-17 (`STATE` and `BOOT` on the eMMC, `EPHEMERAL` and Longhorn on the NVMe). Its exact `BOOT_ORDER` has not been read; `0xf21` below is the documented intent. Read the live value with `boot-mode` (`/proc/device-tree/chosen/bootloader/boot-mode`: `01` SD/eMMC, `02` network, `06` NVMe).
 
 ### CM4
 
