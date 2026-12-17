@@ -101,7 +101,7 @@ Tinkerbell is the provisioning path (see `docs/decisions/000-provisioning.md` fo
 
 ## EEPROM Boot Order
 
-All CM4 and CM5 nodes use `BOOT_ORDER=0xf12` — network/PXE first (`2`), then SD/eMMC (`1`), then restart (`f`).
+The CM5 control planes use `BOOT_ORDER=0xf162` — network/PXE first (`2`), then NVMe (`6`), then SD/eMMC (`1`), then restart (`f`) — and boot from their NVMe (`boot-mode` reads `0x6`; the eMMC is deliberately blank). Source: `docs/CHANGELOG.md` 2026-11-28 and the 2026-12-16 lab-ctrl-2 check. The CM4 workers' value has not been re-read from a live EEPROM; check before relying on it.
 
 Key codes: `1` = SD/eMMC, `2` = network/PXE, `4` = USB, `6` = NVMe PCIe, `f` = restart. Note: `1` covers both SD card and eMMC (firmware tries eMMC when no SD card is present). `6` is NVMe, **not** eMMC.
 

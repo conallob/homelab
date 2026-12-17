@@ -11,6 +11,15 @@ tags:
 ---
 # Changelog
 
+## 2026-12-17
+
+* Corrected the stale `BOOT_ORDER` values in `CLAUDE.md` (`0xf12`) and
+  `docs/BOOTSTRAPPING.md` (`0xf21`, plus "NVMe is excluded intentionally"),
+  flagged but left alone on 2026-11-28. The CM5 control planes use `0xf162`
+  (network, NVMe, eMMC, restart) and boot from NVMe: `boot-mode` on lab-ctrl-2
+  read `0x6`. The live EEPROM config was not re-read, and the CM4 workers' value
+  is still unverified, so the docs say so rather than asserting one.
+
 ## 2026-12-16
 
 * **The console server (`192.168.6.254`) will only serve `ser2net`.** It is waiting
