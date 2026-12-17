@@ -1,3 +1,8 @@
++---
++tags:
++  - homelab
++  - learning
++---
 # Bootstrapping
 
 ## Fix the Boot Order on each CM4 and CM5
