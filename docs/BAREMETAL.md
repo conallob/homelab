@@ -1,3 +1,8 @@
+---
+tags:
+  - homelab
+  - learning
+---
 # Bare Metal Configuration
 
 ## Working Configuration

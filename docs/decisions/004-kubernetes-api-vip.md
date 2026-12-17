@@ -3,6 +3,7 @@ tags:
   - homelab
   - kubernetes
   - talos
+  - learning
 ---
 # A Talos-managed VIP for the Kubernetes API
 
