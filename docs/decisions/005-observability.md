@@ -10,9 +10,10 @@ tags:
 ---
 # Two-tier observability: Home Assistant (production) and homelab (best effort)
 
-Status: **Proposed, partly implemented.** Home Assistant logs (phases 1-2) are
-live; metrics, the homelab tier and Grafana are not. Sections marked TODO are
-filled in as the phases land.
+Status: **Proposed, partly implemented.** Home Assistant logs at Woodlands
+(phases 1-2) are live. The homelab log pipeline and Meadow Close are merged
+but not running: both wait on a service account key (D3, D5). Metrics and
+Grafana are not started. Sections marked TODO are filled in as the phases land.
 
 ## Context
 
@@ -85,13 +86,16 @@ and the Alloy add-on (installed, stopped) is the fallback.
 * **Homelab: Alloy** for scraping, because its Kubernetes service discovery
   and ServiceMonitor/PodMonitor support are what a cluster with Argo-managed
   apps needs. Vector scrape takes endpoint lists.
-* **Home Assistant: Vector only, if it can write the Telemetry API.** HA has
-  a few static targets, and one add-on instead of two is a stability win for
-  the production tier. Vector's `opentelemetry` sink is beta, and Vector
-  documents OTLP pass-through but says OTLP metrics can't be converted to its
-  own metric format, so encoding natively scraped metrics to OTLP is
-  unproven, and the auth problem above is open. If it fails, HA keeps Alloy
-  (metrics) + Vector (logs).
+* **Home Assistant: Alloy for metrics, Vector for logs (decided 2026-12-16;
+  this was "Vector only, if it can write the Telemetry API").** Vector's
+  `opentelemetry` sink is beta, it can't convert OTLP metrics to its own
+  format (so encoding natively scraped metrics to OTLP is unproven), and it
+  can't mint the OAuth access token the Telemetry API wants from a key file.
+  The Alloy add-on (installed, stopped) can. The cost is a second add-on in
+  the production tier. Alloy uses the same `ha-otel-writer` service account as
+  Vector but its own key, so either can be revoked alone. Not started: it needs
+  a `filter:` on the bare `prometheus:` in `configuration.yaml`, a long-lived HA
+  access token, and an Alloy config.
 * Alloy-for-everything is not an option: it has no GCS sink, so Vector stays
   for logs in both tiers.
 
@@ -102,7 +106,42 @@ Alternative: VictoriaMetrics single node (lighter on CM4s). TODO: confirm.
 
 ### D3. Logs: Vector agent -> aggregator -> GCS (+ Cloud Logging, optional BigQuery)
 
-* Aggregator has a disk buffer on Longhorn.
+**Homelab implementation (merged 2026-12-16, not running yet).** Every node
+runs a forward-only Vector agent (`apps/vector`, DaemonSet in a privileged
+namespace) that reads Kubernetes pod logs and the Talos service-log socket and
+sends everything to one `vector-aggregator` (`apps/vector-aggregator`,
+StatefulSet, one replica) over Vector's native protocol on port 6000. Only the
+aggregator holds a GCP credential, through an ExternalSecret
+(`vector/gcp-logging` in the 1Password `Homelab` vault, read by External
+Secrets Operator), so a compromised node does not carry a key. The aggregator
+stamps `site=homelab`, `tier=besteffort` and writes to three sinks:
+
+* **Longhorn local files** (20 Gi PVC): `log_source=<source>/date=/hour=.json.gz`,
+  trimmed by a sidecar after 14 days. This is the best-effort tier's own copy,
+  readable with the WAN down.
+* **GCS** `taku-obs-logs` under `homelab/log_source=<source>/...` (same layout
+  as HA), 320 MiB disk buffer on the PVC that drops new events when full, so
+  an outage cannot block the local sink.
+* **Cloud Logging**, log `homelab`.
+
+Why this shape: the first design gave every agent the GCP key. It never ran,
+because the ExternalSecret could not sync (the 1Password item did not exist),
+so all seven DaemonSet pods sat in `ContainerCreating` from 2026-12-14. A
+forward-only agent has no secret to wait for, and the key lives in one place.
+Costs: one aggregator replica is a single point of failure for shipping (the
+agents' 320 MiB disk buffers cover a restart, not a long outage), and there is
+no NetworkPolicy on port 6000 yet. Still needed before it ships anything: the
+`homelab-logs` service account and key, and the 1Password item.
+
+**Authentication options.** Vector 0.62.0 (the HA add-on's version) only reads
+a service account key from `credentials_path`. Since 0.63.0 it also accepts a
+Workload Identity Federation (`external_account`) file and refreshes the token
+itself (Vector docs for the GCS sink; confirmed in `src/gcp.rs`, which has no
+`external_account` in 0.62.0). For the aggregator that would remove the key and
+the 1Password item, if GCP can trust the cluster's service-account tokens (the
+Talos issuer must be reachable from Google): unverified, a follow-up. HA has no
+identity provider to federate from, so HA keeps keys. Using WIF anywhere needs
+the Vector add-on bumped past 0.62.0 first.
 
 **Home Assistant implementation (live).** Vector add-on in `directory` mode,
 config in `Home-Assistant-Config/vector/`. Every event gets `site`, `tier` and
@@ -112,7 +151,20 @@ config in `Home-Assistant-Config/vector/`. Every event gets `site`, `tier` and
 |---|---|---|
 | `remote_syslog` | syslog on 514 (the Unifi devices) | live |
 | `home_assistant_core` | the host journal, `SYSLOG_IDENTIFIER=homeassistant`, tracebacks joined by a `reduce` transform | live (since 2026-12-15) |
-| `home_assistant_apps` | the host journal, other add-ons' containers | staged as `apps.yaml.disabled` |
+| `home_assistant_apps` | the host journal, other add-ons' containers (`apps.yaml`, own sinks, Cloud Logging log `home-assistant-apps`) | enabled 2026-12-16; not yet confirmed to ship |
+
+**Meadow Close** (merged 2026-12-16, not running): the same pipeline in
+`Home-Assistant-Meadow-Close/vector/` with `site=meadow-close`, prefix
+`ha/meadow-close/`, the core log and add-on logs only (no syslog listeners; no
+syslog senders are known there). It needs the `ha-meadow-close-otel` key at
+`/config/vector/gcp/credentials.json`, the Vector add-on at 0.62.0+ in directory
+mode with `journald: true`, and a way for the repo to reach `/config` (it has
+no deploy workflow).
+
+**`tier` label:** events are `tier=production` from 2026-12-16
+(Home-Assistant-Config#126). Before that the HA config wrongly said
+`besteffort`, and objects written earlier keep that label. Homelab events are
+`besteffort`.
 
 Sinks: GCS bucket `taku-obs-logs` under
 `ha/woodlands/log_source=<source>/date=/hour=` (gzip, 5 minute / 10 MiB
@@ -137,7 +189,9 @@ Gotchas:
 * Vector validates a transform's fields when the config loads, and an unknown
   one aborts the reload: the running process keeps the old config and the next
   restart fails. Watch the add-on log for `Configuration error` after each
-  change (CI does not read `vector/`).
+  change. Both HA repos now run `vector validate` on PRs touching `vector/`
+  (pinned to a Vector version; keep it equal to the add-on's, or newer
+  options will pass CI and fail on the add-on).
 
 gzip stays. zstd was tried and dropped: whether the GCS sink accepts it was
 never confirmed, and BigQuery cannot load zstd-compressed JSON from GCS.
@@ -173,7 +227,11 @@ can hold more than one.
   `home-assistant-taku` (Logs Writer only) is superseded by `ha-otel-writer`;
   its key should be revoked. The new accounts are on an
   `infrastructure-as-code` branch, **not yet applied**: a Scalr plan and apply
-  would use the last of this month's free runs.
+  would use the last of this month's free runs. Decision 2026-12-16:
+  `ha-meadow-close-otel` and `homelab-logs` are created by hand in the GCP
+  console and imported through Scalr (`gcp/imports.tf` on that branch, about
+  three runs) after the quota resets in January. Until then they and their
+  prefix-scoped bucket bindings exist only if someone made them by hand.
 * Every series and log line carries `site` and `tier`.
 * HA alerts, and "homelab heartbeat missing", are evaluated in GCP, never in
   the cluster or in a Grafana that runs there.
@@ -210,6 +268,7 @@ collection, Grafana Cloud).
 
 0. Spikes and this ADR (spikes skipped). 1. GCP foundation (done, one IAM
 binding pending: infrastructure-as-code#41). 2. HA production (logs done,
-metrics blocked on auth). 3. Homelab metrics. 4. Homelab logs. 5. Talos logs.
+metrics blocked on auth). 3. Homelab metrics. 4. Homelab logs (merged, waiting on the `homelab-logs`
+key). 5. Talos logs.
 6. Grafana and dashboards. 7. Alerting and failure drills. 8. Cost and
 hardening.
