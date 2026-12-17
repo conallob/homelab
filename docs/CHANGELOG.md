@@ -13,6 +13,29 @@ tags:
 
 ## 2026-12-17
 
+* **Meadow Close's first Cloud Logging writes were refused (HTTP 403,
+  `Forbidden`).** Seen in the Vector add-on log on `cloud_logging_apps`; the
+  batch is dropped, since a 403 is not retried. **Cause: the key in
+  `/config/vector/gcp/credentials.json` is for the old, hand-made
+  `home-assistant-meadow-close` account, not `ha-meadow-close-otel`.** The
+  planned `ha-meadow-close-otel` (and `homelab-logs`) do not exist yet:
+  `gcloud iam service-accounts list` shows neither, and `gcloud projects
+  add-iam-policy-binding` for the first failed with "does not exist". The old
+  account is not in `infrastructure-as-code`, and a role query against the
+  project returned nothing: it holds no project roles, so it has nothing that
+  lets it write to Cloud Logging. My first guess, a missing role on
+  `ha-meadow-close-otel`, was wrong: there was no such account to bind.
+  **Fix, in progress:** both accounts were created by hand on 2026-12-17 with
+  `logging.logWriter` on the project and `objectCreator` on `taku-obs-logs`
+  limited to `ha/meadow-close/` and `homelab/` (condition titles
+  `ha-meadow-close-prefix-only`, `homelab-prefix-only`, as in the Terraform).
+  Still to do: make a key for each, replace the file at Meadow Close, put the
+  other in the 1Password item `vector/gcp-logging`, and revoke the old
+  account's key. Until Terraform lands, two older bindings are broader than
+  the design: `ha-otel-writer` can create objects under all of `ha/` (so also
+  `ha/meadow-close/`), and `homelab-otel` under `homelab/`. In January,
+  check the plan for a conflict with the hand-made bindings before applying.
+
 * Moved `lab-node-1`'s CM4 and its NVMe from a ComputeBlade-dev to a
   ComputeBlade-basic, to investigate why `lab-node-5` won't install. Cordoned
   and drained it (instance-manager evicted cleanly: no Longhorn engines or
@@ -34,6 +57,42 @@ tags:
   is still unverified, so the docs say so rather than asserting one.
 
 ## 2026-12-16
+
+* **Log collection widened to the homelab and Meadow Close; the homelab agents
+  no longer hold the GCP key.** Merged, **not running yet**: all three halves wait on a
+  service account key. ADR 005 (D3, D5) has the detail.
+  - **Homelab** ([conallob/homelab-apps#156](https://github.com/conallob/homelab-apps/pull/156)):
+    the per-node Vector agents only forward to a new `vector-aggregator`
+    (StatefulSet, one replica), which holds the key through an ExternalSecret
+    and writes to Longhorn (20 Gi, 14 days), GCS (`homelab/`) and Cloud Logging.
+    **Root cause of the stuck agents:** all seven DaemonSet pods sat in
+    `ContainerCreating` from 2026-12-14 because ExternalSecret `gcp-logging`
+    showed `SecretSyncedError`: the 1Password item `vector/gcp-logging` was
+    never created, so the secret volume could not mount. A forward-only agent
+    has no secret to wait for.
+    - **Tradeoff:** one aggregator replica is a single point of failure for
+      shipping, and port 6000 has no NetworkPolicy yet.
+    - **Still to do:** create the `homelab-logs` service account and the 1Password
+      item; apply `cfg/talos/patch-logging.yaml` if it is not on the nodes.
+  - **Meadow Close** ([conallob/Home-Assistant-Meadow-Close#5](https://github.com/conallob/Home-Assistant-Meadow-Close/pull/5)):
+    the same pipeline as Woodlands, minus syslog, with `site=meadow-close`.
+    The `meadow-close` label turned out to match the Cloudprober configs, so it
+    is no longer an assumption.
+  - **`tier` label fixed** ([conallob/Home-Assistant-Config#126](https://github.com/conallob/Home-Assistant-Config/pull/126)):
+    Woodlands events said `tier=besteffort` and should say `production`. Objects
+    written before the fix keep the old label.
+  - **Vector config CI** (#126 and Meadow Close#5): `vector validate` on PRs
+    touching `vector/`. The `expire_ms` outage of 2026-12-15 would have failed
+    here. Meadow Close validates with 0.64.0, Woodlands with 0.62.0, and the add-on is 0.62.0.
+  - **Workload Identity Federation is possible, from Vector 0.63.0.** I first
+    said it was not, from the v0.62.0 source; the docs page described a newer
+    release. It could drop the key from the homelab aggregator if GCP can trust
+    the cluster's tokens (unverified). HA has no identity provider, so it keeps keys.
+  - **Decided:** Woodlands metrics go through the Alloy add-on, using the
+    `ha-otel-writer` account with a second key, not Vector. Not started.
+  - **Service accounts:** `ha-meadow-close-otel` and `homelab-logs` will be created
+    by hand in the GCP console and imported into the `infrastructure-as-code`
+    Terraform after the Scalr quota resets in January.
 
 * **The console server (`192.168.6.254`) will only serve `ser2net`.** It is waiting
   to be reinstalled, and once the cluster is bootstrapped it just exposes each
