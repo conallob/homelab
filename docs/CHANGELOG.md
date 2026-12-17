@@ -13,6 +13,19 @@ tags:
 
 ## 2026-12-17
 
+* Moved `lab-node-1`'s CM4 and its NVMe from a ComputeBlade-dev to a
+  ComputeBlade-basic, to investigate why `lab-node-5` won't install. Cordoned
+  and drained it (instance-manager evicted cleanly: no Longhorn engines or
+  replicas on the node), `talosctl shutdown`, swapped, booted. It came back as
+  the same node: MAC and IP follow the CM, Talos v1.14.8, `STATE`/`BOOT`/`META`
+  on the eMMC, `EPHEMERAL` and the 893 GB Longhorn volume on the NVMe, Longhorn
+  node Ready and schedulable after `kubectl uncordon`. `boot-mode` read `0x1`
+  (eMMC), unlike the CM5s. The baseboard label is now `computeblade-basic`.
+  Two slips along the way: I first gave a worker (`.102`) as the `talosctl`
+  endpoint (`PermissionDenied ... no request forwarding`: endpoints must be
+  control planes), and checked Longhorn in `longhorn-system` when it lives in
+  `longhorn`, so the first "no resources" result meant nothing.
+
 * Corrected the stale `BOOT_ORDER` values in `CLAUDE.md` (`0xf12`) and
   `docs/BOOTSTRAPPING.md` (`0xf21`, plus "NVMe is excluded intentionally"),
   flagged but left alone on 2026-11-28. The CM5 control planes use `0xf162`

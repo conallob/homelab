@@ -6,7 +6,7 @@ labels:
   lab.taku.ie/ram: 8gb
   lab.taku.ie/emmc: 32gb
   lab.taku.ie/nvme: 1tb
-  lab.taku.ie/baseboard: computeblade-dev
+  lab.taku.ie/baseboard: computeblade-basic
   lab.taku.ie/baseboard-manufacturer: uptime-labs
   # Out-of-band connectivity (see docs/HARDWARE.md "Node Labels"): the
   # planned 8-port UART console server isn't built yet, so uart-console is
@@ -15,9 +15,8 @@ labels:
   lab.taku.ie/uart-console: "false"
   lab.taku.ie/kvm-hostname: none
   # Which node smee's DHCP/PXE responder (apps/tinkerbell in homelab-apps)
-  # is pinned to -- see cfg/talos/nodes/lab-ctrl-2.yaml, which currently
-  # holds "true" (moved here from this node ahead of its control-plane
-  # retirement; see docs/BOOTSTRAPPING.md).
+  # is pinned to -- see cfg/talos/nodes/lab-ctrl-3.yaml, which currently
+  # holds "true".
   lab.taku.ie/tinkerbell-smee: "false"
   # Longhorn's own required marker label (apps/longhorn's
   # createDefaultDiskLabeledNodes setting in homelab-apps), tied to this node's
