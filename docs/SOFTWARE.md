@@ -15,6 +15,16 @@ tags:
 
 ## Console Server
 
+**Role from 2026-12-16:** the console server (`192.168.6.254`) is waiting to be
+reinstalled, and once the cluster is bootstrapped it only serves `ser2net`, to
+reach each node's UART (the plan below). It no longer runs dnsmasq (DHCP/TFTP
+for PXE is Tinkerbell's smee in the cluster, see
+[decisions/000-provisioning.md](decisions/000-provisioning.md)) and it is not a
+log receiver ([decision 005](decisions/005-observability.md) D4). The reason to
+keep it this narrow is that it is the one thing meant to still work when the
+cluster does not, so it carries nothing the cluster depends on.
+
+
 **JetKVM (2026-11-23):** `lab-node-1`, `lab-ctrl-2`, and `lab-ctrl-3` each
 now have a [JetKVM](https://jetkvm.com/) device for HDMI + USB HID IP KVM
 access (see [HARDWARE.md](HARDWARE.md) "IP KVM (JetKVM)" for the
@@ -59,6 +69,8 @@ future reboots.
 ## Nodes
 
 ## Bare Metal Provisioning
+
+The direct-PXE setup below ran on the console server until 2026-12-16 and is kept for history.
 
 
 ```

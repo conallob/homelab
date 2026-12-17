@@ -20,11 +20,11 @@ cfg/
   talos/          # Live Talos machine configs + talosctl client config + Cilium config (see cfg/talos/CLAUDE.md)
     nodes/        # Per-node patches: lab.taku.ie/ hardware-flavour labels (see docs/HARDWARE.md)
     20260919/     # Vestigial previous-generation configs and patches
-  dnsmasq.conf    # DHCP/TFTP server config for PXE booting (runs on console server)
-  compute-blade.ipxe  # iPXE boot menu served via TFTP; fetches Talos from factory.talos.dev
+  dnsmasq.conf    # Vestigial: DHCP/TFTP config for the retired direct-PXE path (the console server no longer runs it)
+  compute-blade.ipxe  # Vestigial: iPXE boot menu for that path; fetches Talos from factory.talos.dev
 docs/
   HARDWARE.md     # Node inventory: MAC addresses, IPs, physical hardware specs
-  SOFTWARE.md     # Console server setup (ser2net, dnsmasq, podman)
+  SOFTWARE.md     # Console server (ser2net for node UARTs; the old dnsmasq setup is kept for history)
   BAREMETAL.md    # Provisioning history: what worked, what failed, and why
   BOOTSTRAPPING.md # Step-by-step cluster bootstrap procedure
   decisions/      # ADR-style records for key architectural choices
@@ -45,7 +45,7 @@ docs/
 Tinkerbell is Argo CD-managed, not a manual `helm install` from this repo —
 see `apps/tinkerbell` in [homelab-apps](https://github.com/conallob/homelab-apps)
 for its chart, values, `Hardware` objects, and the reasoning behind each
-(`proxy` DHCP mode alongside the Unifi router, smee pinned to `lab-ctrl-2`
+(`proxy` DHCP mode alongside the Unifi router, smee pinned to `lab-ctrl-3`
 for its macvlan listener, the `192.168.7.67` Cilium LB VIP). Node inventory
 (MACs, Unifi-reserved IPs) still lives here in `docs/HARDWARE.md`; update
 both if a reservation or a board swaps blades.
@@ -71,7 +71,7 @@ kubectl apply -f cfg/talos/cilium-lb.yaml
 | DHCP range | `192.168.6.100–192.168.6.230` |
 | Talos-managed VIPs (L2, assigned by hand) | `192.168.6.2–192.168.6.99` |
 | Kubernetes API VIP | `192.168.6.6` (`api.lab.taku.ie`, `k8s.lab.taku.ie`), the cluster endpoint on every node (`lab-node-1` was the old endpoint, `192.168.6.101`, until it was retired from the control plane on 2026-12-11); see `docs/decisions/004-kubernetes-api-vip.md` |
-| Console server / dnsmasq | `192.168.6.254` |
+| Console server (`ser2net` only; no DHCP/TFTP) | `192.168.6.254` |
 | lab-gateway (`*.lab.taku.ie`) | `192.168.7.1` |
 | Cloudprober LoadBalancer (HTTP 9313, gRPC 9314) | `192.168.7.2` |
 | Tinkerbell LoadBalancer | `192.168.7.67` |
@@ -94,10 +94,10 @@ VLAN 5 is used for the lab network on the Unifi switch.
 
 ## Provisioning Flow
 
-Two provisioning paths exist (see `docs/decisions/000-provisioning.md` for rationale):
+Tinkerbell is the provisioning path (see `docs/decisions/000-provisioning.md` for rationale and its 2026-12-16 update):
 
-1. **Direct PXE (current):** dnsmasq on console server → `cfg/compute-blade.ipxe` → Talos kernel from `factory.talos.dev` → `talosctl apply-config`
-2. **Tinkerbell (in progress):** Tinkerbell smee in-cluster handles DHCP/iPXE for new nodes, referencing the `Hardware` objects in [homelab-apps](https://github.com/conallob/homelab-apps)'s `apps/tinkerbell`
+1. **Tinkerbell (current):** smee in-cluster, in `proxy` DHCP mode alongside the Unifi router, handles DHCP/iPXE for new nodes, referencing the `Hardware` objects in [homelab-apps](https://github.com/conallob/homelab-apps)'s `apps/tinkerbell`. It runs on the node labelled `lab.taku.ie/tinkerbell-smee: "true"` (`lab-ctrl-3`). PXE-booting a real CM4 or CM5 through it has not been verified yet, and CM5 netboot still fails in the EEPROM stage (`NETBOOT init failed`, see `docs/CHANGELOG.md` 2026-11-28).
+2. **Direct PXE (retired 2026-12-16):** dnsmasq on the console server → `cfg/compute-blade.ipxe` → Talos kernel from `factory.talos.dev` → `talosctl apply-config`. The console server is being reinstalled to serve `ser2net` only (the UARTs of each node), so nothing serves this path. `cfg/dnsmasq.conf` and `cfg/compute-blade.ipxe` are kept for history.
 
 ## EEPROM Boot Order
 
@@ -109,8 +109,9 @@ Boot config files: `~/Documents/GitHub/usbboot/recovery/boot.conf` (CM4) and `~/
 
 ## Modifying iPXE / dnsmasq
 
-- `cfg/compute-blade.ipxe` — update the `TALOS_VERSION` variable at the top when upgrading Talos
-- `cfg/dnsmasq.conf` — runs inside a podman container on the console server; restart the container after changes (see `docs/SOFTWARE.md`)
+Retired with the direct-PXE path (see "Provisioning Flow"); the files are kept for history and nothing deploys them. If the path is
+ever revived: `cfg/compute-blade.ipxe` takes its `TALOS_VERSION` variable at the top, and `cfg/dnsmasq.conf` runs inside a podman
+container (see `docs/SOFTWARE.md`). Changes to smee itself are made in `apps/tinkerbell` in homelab-apps.
 
 ## Keeping docs current
 
