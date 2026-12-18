@@ -109,9 +109,10 @@ keep-list to Google. Reason for the allowlist: Google bills per sample ingested.
   `filter:` on the bare `prometheus:` in `configuration.yaml`, a long-lived HA
   access token, and an Alloy config. Until then HA metrics stay off
   (`vector/metrics.yaml.disabled`).
-  **Moving the metrics into Vector later** is tracked in a GitHub issue in
-  `Home-Assistant-Config`, to be done once the `opentelemetry` sink can
-  authenticate to Google: [vectordotdev/vector#27618](https://github.com/vectordotdev/vector/issues/27618)
+  **Moving the metrics into Vector later** is tracked in
+  [conallob/homelab#70](https://github.com/conallob/homelab/issues/70) (issues
+  are disabled on the Home Assistant repositories), to be done once the
+  `opentelemetry` sink can authenticate to Google: [vectordotdev/vector#27618](https://github.com/vectordotdev/vector/issues/27618)
   asks for it upstream, with the plan to contribute it. Checked 2026-12-18 from
   the docs for Vector 0.64.0: `auth.strategy` is `aws`, `basic`, `bearer` or
   `custom`, the last two static, and `request.headers` is only templated per
