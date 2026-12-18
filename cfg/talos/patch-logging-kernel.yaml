@@ -1,0 +1,24 @@
+# Ship the kernel log (dmesg / kmsg: driver, NVMe, network, OOM and panic messages)
+# to the same per-node vector agent that receives the service logs
+# (cfg/talos/patch-logging.yaml, apps/vector in homelab-apps), on 127.0.0.1:6170.
+#
+# This is the KmsgLogConfig document, which Talos applies to a running node: no
+# reboot, and no change to the install image or the `talos.logging.kernel` kernel
+# argument (which, via machine.install.extraKernelArgs, would only take effect on
+# an upgrade/reinstall). The URL needs a scheme, a port and an empty path.
+# Reference: https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/logging-and-telemetry/logging
+#
+# Apply to every node (the 7 nodes; no reboot):
+#   export TALOSCONFIG=cfg/talos/talosconfig
+#   talosctl patch mc --mode=no-reboot --nodes <ip> --patch @cfg/talos/patch-logging-kernel.yaml
+#
+# Console: the serial console (ser2net / the JetKVM) shows the same kernel and
+# service output live; this only adds the history. Nothing to configure for it.
+#
+# Verify on a node (kernel lines should show up in the agent; log_source=talos):
+#   talosctl get kmsglogconfigs --nodes <ip>
+#   kubectl -n vector logs ds/vector --since=2m | grep -i kern
+apiVersion: v1alpha1
+kind: KmsgLogConfig
+name: vector-agent
+url: tcp://127.0.0.1:6170/

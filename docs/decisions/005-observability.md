@@ -210,15 +210,17 @@ never confirmed, and BigQuery cannot load zstd-compressed JSON from GCS.
 
 ### D4. Talos logs
 
-`machine.logging.destinations` (service logs) and the `talos.logging.kernel`
-kernel argument. **Changed 2026-12-16:** the receiver is no longer a Vector
+`machine.logging.destinations` (service logs) and the `KmsgLogConfig` document
+(kernel log; `cfg/talos/patch-logging-kernel.yaml`, applied live with no reboot,
+unlike the `talos.logging.kernel` kernel argument, which only takes effect on
+an upgrade). **Changed 2026-12-16:** the receiver is no longer a Vector
 instance on the console server (`192.168.6.254`). That machine is being
 reinstalled to serve `ser2net` only (see [SOFTWARE.md](../SOFTWARE.md)), so it
 carries nothing the cluster depends on and runs no log receiver. Each node
 ships service logs to its own agent on `127.0.0.1:6170`
 (`cfg/talos/patch-logging.yaml`, `apps/vector` in homelab-apps), which forwards
-to the in-cluster aggregator (`apps/vector-aggregator`). The kernel argument
-is not applied yet.
+to the in-cluster aggregator (`apps/vector-aggregator`). Neither patch
+is confirmed applied to the nodes yet.
 
 Tradeoff: node logs no longer survive a cluster outage, which is when they are
 most useful. The fallback for that case is the node's UART through `ser2net`,
