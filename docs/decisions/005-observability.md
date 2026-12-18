@@ -99,32 +99,31 @@ keep-list to Google. Reason for the allowlist: Google bills per sample ingested.
 
 * **Homelab: Alloy**, because of Kubernetes service discovery and monitor CRDs.
   Vector scrape takes endpoint lists.
-* **Home Assistant: Vector scrapes and writes OTLP is the preference (stated
-  2026-12-18); not built, and the write leg is unsolved.** The earlier decision
-  (2026-12-16) was Alloy for metrics and Vector for logs. The preference now is
-  Vector for both, to keep one agent on the production tier. The obstacle has not
-  moved: Vector's `opentelemetry` sink is beta, and the Telemetry API wants an
-  OAuth access token that Vector cannot mint from a key file. Vector's native
-  `gcp_stackdriver_metrics` sink does authenticate but writes Cloud Monitoring
-  custom metrics, not Prometheus-compatible ones, so it would not join the
-  homelab series. Candidates, none tried: (a) Vector scrapes and pushes OTLP to a
-  local Alloy add-on that holds the credential (two add-ons again, and Alloy is
-  back in the path); (b) a Vector release that can obtain Google tokens for its
-  OTLP sink, if one exists (check the release notes before building anything);
-  (c) accept `gcp_stackdriver_metrics` for HA and give up one PromQL namespace.
-  Decide before building. Until then HA metrics stay off
+* **Home Assistant: Alloy scrapes and writes the metrics; Vector keeps the
+  logs (decided 2026-12-18).** This restores the 2026-12-16 decision after a
+  detour: the stated preference on 2026-12-18 was Vector for both, to keep one
+  agent on the production tier, but Vector cannot get a Google access token for
+  its OTLP sink. Alloy can (`otelcol.auth.google`, the same as the homelab
+  pipeline), using the installed, stopped Alloy add-on and its own key for
+  `ha-otel-writer`, so either agent can be revoked alone. Not built: it needs a
+  `filter:` on the bare `prometheus:` in `configuration.yaml`, a long-lived HA
+  access token, and an Alloy config. Until then HA metrics stay off
   (`vector/metrics.yaml.disabled`).
-  **Upstream route (filed 2026-12-18):** [vectordotdev/vector#27618](https://github.com/vectordotdev/vector/issues/27618)
-  asks for GCP authentication (a token Vector obtains and refreshes itself) on
-  the `opentelemetry` sink; the plan is to contribute it. Checked on 2026-12-18
-  from the docs for Vector 0.64.0: `auth.strategy` is `aws`, `basic`, `bearer` or
+  **Moving the metrics into Vector later** is tracked in a GitHub issue in
+  `Home-Assistant-Config`, to be done once the `opentelemetry` sink can
+  authenticate to Google: [vectordotdev/vector#27618](https://github.com/vectordotdev/vector/issues/27618)
+  asks for it upstream, with the plan to contribute it. Checked 2026-12-18 from
+  the docs for Vector 0.64.0: `auth.strategy` is `aws`, `basic`, `bearer` or
   `custom`, the last two static, and `request.headers` is only templated per
   event. Related and not a fix: [#26320](https://github.com/vectordotdev/vector/pull/26320)
   (Workload Identity Federation for the GCP sinks, open) and
   [#24972](https://github.com/vectordotdev/vector/pull/24972) (gRPC for the
   `opentelemetry` sink, merged 2026-12-07; on gRPC `auth` is rejected and
-  credentials go in request headers). Until a release has it, option (a) is the
-  fallback. Whether Google's Telemetry API accepts OTLP over gRPC is unchecked.
+  credentials go in request headers). Rejected for now:
+  `gcp_stackdriver_metrics`, which authenticates natively but writes Cloud
+  Monitoring custom metrics, so HA would lose the PromQL namespace the homelab
+  series share. Whether Google's Telemetry API accepts OTLP over gRPC is
+  unchecked.
 * Alloy-for-everything is not an option: it has no GCS sink, so Vector stays
   for logs in both tiers.
 
