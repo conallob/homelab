@@ -76,10 +76,11 @@ tags:
   Gateway routes to an `oauth2-proxy` (the "Homelab SSO" Google client and
   1Password item, `@taku.ie` and one personal account) and a
   `CiliumNetworkPolicy` accepts port 9090 only from that proxy and from Alloy.
-  Two manual steps remain: the redirect URI
+  Two manual steps were needed: the redirect URI
   `https://prometheus.lab.taku.ie/oauth2/callback` on the Google OAuth client,
   and the `oauth2-proxy-cookie` Secret (`openssl rand`), which is created by
-  hand because it is generated, not stored.
+  hand because it is generated, not stored. Confirmed working through the
+  gateway on 2026-12-18.
 
 * **Workload Identity Federation is live for the homelab, created by hand with
   `gcloud`, for both logs and metrics.** The same pool (`homelab`) and provider
