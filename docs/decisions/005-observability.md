@@ -114,6 +114,17 @@ keep-list to Google. Reason for the allowlist: Google bills per sample ingested.
   (c) accept `gcp_stackdriver_metrics` for HA and give up one PromQL namespace.
   Decide before building. Until then HA metrics stay off
   (`vector/metrics.yaml.disabled`).
+  **Upstream route (filed 2026-12-18):** [vectordotdev/vector#27618](https://github.com/vectordotdev/vector/issues/27618)
+  asks for GCP authentication (a token Vector obtains and refreshes itself) on
+  the `opentelemetry` sink; the plan is to contribute it. Checked on 2026-12-18
+  from the docs for Vector 0.64.0: `auth.strategy` is `aws`, `basic`, `bearer` or
+  `custom`, the last two static, and `request.headers` is only templated per
+  event. Related and not a fix: [#26320](https://github.com/vectordotdev/vector/pull/26320)
+  (Workload Identity Federation for the GCP sinks, open) and
+  [#24972](https://github.com/vectordotdev/vector/pull/24972) (gRPC for the
+  `opentelemetry` sink, merged 2026-12-07; on gRPC `auth` is rejected and
+  credentials go in request headers). Until a release has it, option (a) is the
+  fallback. Whether Google's Telemetry API accepts OTLP over gRPC is unchecked.
 * Alloy-for-everything is not an option: it has no GCS sink, so Vector stays
   for logs in both tiers.
 
