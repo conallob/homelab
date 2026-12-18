@@ -11,6 +11,105 @@ tags:
 ---
 # Changelog
 
+## 2026-12-18
+
+* **Metrics: Alloy (via the Alloy Operator) feeds a local Prometheus on
+  Longhorn and, through an allowlist, Google's Telemetry API. Confirmed
+  working end to end.** [conallob/homelab-apps#170](https://github.com/conallob/homelab-apps/pull/170)
+  (`alloy-operator`), [#171](https://github.com/conallob/homelab-apps/pull/171)
+  (`prometheus`, `alloy`, `prometheus-operator-crds`, ServiceMonitors on
+  `node-exporter` and `kube-state-metrics`), [#172](https://github.com/conallob/homelab-apps/pull/172),
+  [#173](https://github.com/conallob/homelab-apps/pull/173),
+  [#174](https://github.com/conallob/homelab-apps/pull/174),
+  [#175](https://github.com/conallob/homelab-apps/pull/175),
+  [#176](https://github.com/conallob/homelab-apps/pull/176) and
+  [#177](https://github.com/conallob/homelab-apps/pull/177).
+  Shape: Alloy discovers what to scrape from `ServiceMonitor`/`PodMonitor`
+  objects (CRDs only, from the `prometheus-operator-crds` chart; there is no
+  Prometheus Operator), plus the kubelet and cAdvisor of every node through the
+  API server proxy. Everything goes to `prometheus.remote_write` (Prometheus
+  15d / 8 GB on a 10 Gi Longhorn PVC) and a ~20-metric allowlist goes on over
+  OTLP to `telemetry.googleapis.com`. Why CRDs: the first version listed
+  scrape targets in `alloy.alloy`, so every new workload meant editing it; with
+  monitors an app ships its own and nothing here changes. Confirmed from Google
+  (`count by (job) (up)` through its Prometheus query API): `kubelet` 7,
+  `cadvisor` 7, `prometheus-node-exporter` 7, `kube-state-metrics` 1. Not
+  confirmed: an `alloy` self-scrape job (`up` is allowlisted, so it should be
+  there); the local `up == 0`.
+
+* **Bug: the local Prometheus returned 404 to every remote write, because a
+  flag silently vanished from the chart render.** Alloy logged `remote write
+  receiver needs to be enabled with --web.enable-remote-write-receiver`.
+  **Cause:** the chart's `server.extraArgs` is a map, and
+  `extraArgs: {web.enable-remote-write-receiver: null}` means "delete this key"
+  to Helm's values merge, so the flag was dropped. It only showed in the
+  Argo CD render: a local `helm template` still printed it, which hid the fault
+  until `kubectl get sts -o jsonpath` showed only `--web.enable-lifecycle`.
+  **Fix:** [#172](https://github.com/conallob/homelab-apps/pull/172) uses
+  `server.extraFlags`, a list, and repeats `web.enable-lifecycle` because the
+  list replaces the chart's default. Confirmed by the 404s stopping.
+
+* **Bug: Google's Telemetry API rejected the first writes, one problem at a
+  time, and each answer named only the first.** Authentication, Workload
+  Identity impersonation, the role and the network path were fine from the first
+  request (Google parsed the body); what failed was the data: (1) `Resource is
+  missing required attribute "gcp.project_id"` ([#175](https://github.com/conallob/homelab-apps/pull/175));
+  (2) `location / region / zone label cannot be set to "global"`, so the
+  `location` resource attribute must be a real Google Cloud region
+  ([#176](https://github.com/conallob/homelab-apps/pull/176): `europe-west2`,
+  London, the closest to Ireland; the cluster is not in Google Cloud, so it is
+  only a label, and changing it later starts new time series); (3) `A maximum
+  of 200 points can be written in a single request`, while the batch processor
+  sent 1369 ([#177](https://github.com/conallob/homelab-apps/pull/177): batch
+  size and maximum both 200). `otelcol.auth.google` is public-preview, so the
+  Alloy instance runs with `stabilityLevel: public-preview`. The metrics service
+  account needs only `roles/telemetry.metricsWriter`, which is just
+  `monitoring.timeSeries.create`; the other OTLP accounts also hold
+  `roles/monitoring.metricWriter` and `roles/telemetry.writer`, which turned out
+  not to be needed here.
+
+* **Prometheus UI at `prometheus.lab.taku.ie`, behind Google sign-in.**
+  [#173](https://github.com/conallob/homelab-apps/pull/173). Not exposed like
+  Argo CD's: Prometheus has no authentication and runs with
+  `--web.enable-lifecycle`, so a route straight to it would let anyone
+  reaching the gateway call `/-/quit` and `/-/reload`. Instead the shared `lab`
+  Gateway routes to an `oauth2-proxy` (the "Homelab SSO" Google client and
+  1Password item, `@taku.ie` and one personal account) and a
+  `CiliumNetworkPolicy` accepts port 9090 only from that proxy and from Alloy.
+  Two manual steps remain: the redirect URI
+  `https://prometheus.lab.taku.ie/oauth2/callback` on the Google OAuth client,
+  and the `oauth2-proxy-cookie` Secret (`openssl rand`), which is created by
+  hand because it is generated, not stored.
+
+* **Workload Identity Federation is live for the homelab, created by hand with
+  `gcloud`, for both logs and metrics.** The same pool (`homelab`) and provider
+  (`talos`) serve two Kubernetes service accounts, each impersonating its own
+  Google account: `vector-aggregator/vector-aggregator` -> `homelab-logs` and
+  `alloy/alloy` -> `homelab-metrics`. The provider's attribute condition was
+  widened to list both. The live issuer is `https://192.168.6.101:6443`, not the
+  `.6` VIP assumed on 2026-12-17; moving it to the VIP is the unapplied
+  `cfg/talos/patch-apiserver-sa-issuer.yaml`. Done by hand because December's
+  Scalr runs are used up: [conallob/infrastructure-as-code#43](https://github.com/conallob/infrastructure-as-code/pull/43)
+  now describes all of it, including `homelab-metrics`, the widened condition and
+  `import` blocks for what exists, and stays a draft until January.
+  Open from the hand-made setup: the `wiftest` pod and ConfigMap in
+  `vector-aggregator`, two test log entries, and a temporary Token Creator
+  binding on `homelab-logs` are to be removed.
+
+* **Other observability changes today.** The Cloud Logging 400 from the
+  homelab aggregator is unsolved ([conallob/homelab-apps#169](https://github.com/conallob/homelab-apps/issues/169)).
+  Vector's `data_dir` is set on both Home Assistant sites. Meadow Close ships
+  UniFi syslog. A cheaper NEARLINE storage class for the log bucket is a draft
+  on the infrastructure branch ([conallob/infrastructure-as-code#44](https://github.com/conallob/infrastructure-as-code/pull/44)).
+  Talos kernel and service logs go to each node's Vector agent
+  ([#69](https://github.com/conallob/homelab/pull/69)).
+
+* **CI noise, not a regression.** `validate` and later `ifttt-lint` failed on
+  most of today's PRs with `sed: Exec format error` inside `actions/checkout`
+  (`git-submodule`, exit 127), before any repository code runs. It reproduced on
+  a re-run each time and the other checks passed, so each PR got one comment and
+  was merged.
+
 ## 2026-12-17
 
 * **Drafted Workload Identity Federation for the homelab log aggregator,
