@@ -11,6 +11,61 @@ tags:
 ---
 # Changelog
 
+## 2026-12-20
+
+* **Home Assistant metrics: the Alloy add-on scrapes Home Assistant and Alloy
+  itself and writes to Google's Telemetry API at both sites.** Woodlands
+  ([conallob/Home-Assistant-Config#131](https://github.com/conallob/Home-Assistant-Config/pull/131))
+  and Meadow Close ([conallob/Home-Assistant-Meadow-Close#9](https://github.com/conallob/Home-Assistant-Meadow-Close/pull/9))
+  each carry `alloy/metrics.alloy`, loaded through the add-on's
+  `extra_config_path`, writing as `ha-otel-writer` and `ha-meadow-close-otel`
+  with a service-account key (HA has no identity provider for Workload Identity
+  Federation). The add-on ([conallob/hassio-addons#53](https://github.com/conallob/hassio-addons/pull/53))
+  gained `stability_level` (needed because `otelcol.auth.google` is
+  public-preview) and `google_credentials_path`. Same pipeline as the cluster's
+  Google leg: allowlist, `gcp.project_id` and `location=europe-west2`, batches
+  of 200. Not yet confirmed: the `homeassistant_*` allowlist names come from
+  the integration's documentation, not from either instance's output, and
+  neither site had `up{job="home_assistant"}` equal to 1 in Google at the time
+  of writing.
+
+* **Bug: both HA scrapes of Home Assistant were `up == 0` from the first
+  start.** Alloy logged `Failed to scrape Prometheus endpoint` once a minute,
+  naming `up{job="home_assistant"}`, which says nothing about why. **Cause:**
+  the Supervisor log showed `Not permitted API access: 4f8920b1_alloy` every
+  minute, aligned with the scrape. The add-on's `config.yaml` had no
+  `homeassistant_api: true`, so the Supervisor refused the proxy to Core
+  (`http://supervisor/core/api/prometheus`); its README's claim that the
+  Supervisor token works automatically was wrong. Found on Woodlands only
+  (Meadow Close has no Supervisor log tool here); Meadow Close logged the same
+  warnings, so it is probably the same cause. **Fix:**
+  [conallob/hassio-addons#54](https://github.com/conallob/hassio-addons/pull/54)
+  adds the permission and moves the path from `__address__` (which is
+  `host[:port]` only) to `metrics_path`. Per review the add-on version stays
+  1.23.0, to match upstream, so Supervisor does not offer an update: both
+  installs must rebuild the add-on. Not run against a live Supervisor.
+
+* **`site`, `tier` and `node` labels made consistent across the three
+  tiers.** In Google, the homelab series had `node` but no `site`, and the HA
+  series had `site` but no `node`, so `count by (site, node) (up)` could not
+  group them. The cluster's Google leg now adds `site="homelab"` and
+  `tier="best-effort"` ([conallob/homelab-apps#178](https://github.com/conallob/homelab-apps/pull/178),
+  Google only; the local Prometheus is the homelab's alone), and the HA sites
+  add `node="ha-woodlands"` and `node="ha-meadow-close"`
+  ([Home-Assistant-Config#132](https://github.com/conallob/Home-Assistant-Config/pull/132),
+  [Home-Assistant-Meadow-Close#10](https://github.com/conallob/Home-Assistant-Meadow-Close/pull/10)).
+  Those two values are placeholders I chose: I could not read the real
+  hostnames, and a site is a single machine. Kube-state-metrics series (pods,
+  deployments) carry no `node`, so they still group under an empty one.
+  Changing a label later starts new time series in Google rather than
+  renaming old ones.
+
+* **Cloudprober is scraped on both HA sites although it does not work there
+  yet.** I removed the scrape because the add-on has a config problem and the
+  target was always `up == 0`; I restored it on request. Until it is fixed
+  `up{job="cloudprober"}` stays 0 and Alloy logs a scrape warning every 30s.
+  It runs in the homelab cluster only.
+
 ## 2026-12-18
 
 * **Metrics: Alloy (via the Alloy Operator) feeds a local Prometheus on
