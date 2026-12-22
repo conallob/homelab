@@ -11,6 +11,66 @@ tags:
 ---
 # Changelog
 
+## 2026-12-22
+
+* **Grafana added, with Prometheus and Google data sources.**
+  [conallob/homelab-apps#179](https://github.com/conallob/homelab-apps/pull/179)
+  adds `apps/grafana` (chart 15.5.2 from `grafana-community/helm-charts`:
+  the `grafana/helm-charts` copy is no longer maintained, its README says it
+  moved; Grafana 13.4.0) at https://grafana.lab.taku.ie, with four provisioned
+  data sources: the local Prometheus, Google Cloud Monitoring (also the
+  Telemetry API metrics, with the PromQL query type), Google Cloud Logging
+  (plugin 1.9.0, Apache-2.0, from Google) and Google BigQuery (plugin 3.6.0).
+  The Google ones use `authenticationType: gce`, which the Grafana Google SDK
+  resolves with `google.DefaultTokenSource` (I read this in its source), so it
+  should follow `GOOGLE_APPLICATION_CREDENTIALS` to a Workload Identity
+  Federation file, as Alloy does: no key. They act as the existing read-only
+  `grafana-reader` account (Monitoring Viewer, Logs Viewer, object viewer on
+  `taku-obs-logs`) rather than a new one; its impersonation binding by
+  `grafana/grafana` and two BigQuery roles are added in
+  [conallob/infrastructure-as-code#43](https://github.com/conallob/infrastructure-as-code/pull/43)
+  (draft, applied in January). Sign-in is Google, restricted to `taku.ie`, with
+  the existing "Homelab SSO" client. **Not done, and not verified:** there is
+  **no Google Cloud Storage data source**: I found no Grafana plugin for it
+  (guessed plugin ids returned "not found"; the catalog's search was blocked,
+  so that is not proof). The logs in `taku-obs-logs` can be queried through
+  BigQuery with an external table. Nothing here has run on the cluster:
+  `gce` auth with a WIF file, the Google sign-in role mapping, and the plugin
+  download from grafana.com are all untested.
+  **Before the Google data sources work, by hand** (the same way the other
+  homelab accounts were made; the first Scalr run in January adopts them, the
+  import blocks are in the infrastructure PR):
+
+  ```bash
+  gcloud iam workload-identity-pools providers update-oidc talos \
+    --project=observability-494609 --location=global --workload-identity-pool=homelab \
+    --attribute-condition="assertion.sub in ['system:serviceaccount:vector-aggregator:vector-aggregator', 'system:serviceaccount:alloy:alloy', 'system:serviceaccount:grafana:grafana']"
+  ```
+
+  ```bash
+  gcloud iam service-accounts add-iam-policy-binding \
+    grafana-reader@observability-494609.iam.gserviceaccount.com \
+    --role=roles/iam.workloadIdentityUser \
+    --member="principal://iam.googleapis.com/projects/430635468733/locations/global/workloadIdentityPools/homelab/subject/system:serviceaccount:grafana:grafana"
+  ```
+
+  ```bash
+  for role in roles/bigquery.dataViewer roles/bigquery.jobUser; do
+    gcloud projects add-iam-policy-binding observability-494609 \
+      --member="serviceAccount:grafana-reader@observability-494609.iam.gserviceaccount.com" \
+      --role="$role" --condition=None
+  done
+  ```
+
+  ```bash
+  gcloud services enable cloudresourcemanager.googleapis.com --project=observability-494609
+  ```
+
+  Also add `https://grafana.lab.taku.ie/login/google` as a redirect URI on the
+  "Homelab SSO" Google OAuth client. The first command replaces the provider's
+  attribute condition: it must list all three subjects, or Alloy's and the log
+  aggregator's tokens stop being accepted.
+
 ## 2026-12-20
 
 * **Home Assistant metrics: the Alloy add-on scrapes Home Assistant and Alloy
