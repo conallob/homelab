@@ -1,0 +1,30 @@
+# DRAFT, not applied. Make the Kubernetes service account token issuer the API VIP, so it matches the
+# cluster endpoint (patch-cluster-endpoint.yaml). The live cluster still issues tokens with
+# iss=https://192.168.6.101:6443 (checked 2026-12-17: `kubectl get --raw /.well-known/openid-configuration`),
+# the old lab-node-1 endpoint, and that string is what the GCP Workload Identity provider for the Vector
+# aggregator must match (infrastructure-as-code gcp/workload_identity.tf, PR #43).
+#
+# Two issuers are listed on purpose. kube-apiserver signs new tokens with the FIRST --service-account-issuer and
+# accepts tokens from every one listed, so tokens already issued with the .101 issuer (every running pod's
+# projected token) keep validating while pods roll onto the new one. Drop the .101 line in a later patch once
+# nothing carries it (projected tokens are refreshed well inside their lifetime; legacy secret-based tokens never
+# expire, so check `kubectl get secrets -A --field-selector type=kubernetes.io/service-account-token` first).
+#
+# Unverified: this uses cluster.apiServer.extraArgs with a list value. I could not read the Talos reference for
+# this session, so confirm on ONE control plane that the flag lands, and that Talos does not already derive and
+# pin the issuer from the endpoint (then the endpoint patch may simply not be on every control plane yet).
+#
+#   talosctl -e <cp-ip> -n <cp-ip> patch mc --mode=no-reboot --patch @cfg/talos/patch-apiserver-sa-issuer.yaml
+#   talosctl -e <cp-ip> -n <cp-ip> get staticpods -o yaml | grep service-account-issuer
+#   kubectl get --raw /.well-known/openid-configuration | jq -r .issuer      # expect https://192.168.6.6:6443
+#
+# One control plane at a time; wait for its kube-apiserver to be Ready and `kubectl get nodes` to work before
+# the next. Afterwards re-read `kubectl get --raw /openid/v1/jwks` (the signing key should be unchanged; if it
+# differs, update gcp/homelab-jwks.json) and change `issuer` in gcp/workload_identity.tf to the new value.
+# Also patch the vault's controlplane.yaml so reinstalled control planes keep it.
+cluster:
+  apiServer:
+    extraArgs:
+      service-account-issuer:
+        - https://192.168.6.6:6443
+        - https://192.168.6.101:6443

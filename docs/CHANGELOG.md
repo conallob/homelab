@@ -11,7 +11,235 @@ tags:
 ---
 # Changelog
 
+## 2026-12-22
+
+* **Grafana added, with Prometheus and Google data sources.**
+  [conallob/homelab-apps#179](https://github.com/conallob/homelab-apps/pull/179)
+  adds `apps/grafana` (chart 15.5.2 from `grafana-community/helm-charts`:
+  the `grafana/helm-charts` copy is no longer maintained, its README says it
+  moved; Grafana 13.4.0) at https://grafana.lab.taku.ie, with four provisioned
+  data sources: the local Prometheus, Google Cloud Monitoring (also the
+  Telemetry API metrics, with the PromQL query type), Google Cloud Logging
+  (plugin 1.9.0, Apache-2.0, from Google) and Google BigQuery (plugin 3.6.0).
+  The Google ones use `authenticationType: gce`, which the Grafana Google SDK
+  resolves with `google.DefaultTokenSource` (I read this in its source), so it
+  should follow `GOOGLE_APPLICATION_CREDENTIALS` to a Workload Identity
+  Federation file, as Alloy does: no key. They act as the existing read-only
+  `grafana-reader` account (Monitoring Viewer, Logs Viewer, object viewer on
+  `taku-obs-logs`) rather than a new one; its impersonation binding by
+  `grafana/grafana` and two BigQuery roles are added in
+  [conallob/infrastructure-as-code#43](https://github.com/conallob/infrastructure-as-code/pull/43)
+  (draft, applied in January). Sign-in is Google, restricted to `taku.ie`, with
+  the existing "Homelab SSO" client. **Not done, and not verified:** there is
+  **no Google Cloud Storage data source**: I found no Grafana plugin for it
+  (guessed plugin ids returned "not found"; the catalog's search was blocked,
+  so that is not proof). The logs in `taku-obs-logs` can be queried through
+  BigQuery with an external table. Nothing here has run on the cluster:
+  `gce` auth with a WIF file, the Google sign-in role mapping, and the plugin
+  download from grafana.com are all untested.
+  **Before the Google data sources work, by hand** (the same way the other
+  homelab accounts were made; the first Scalr run in January adopts them, the
+  import blocks are in the infrastructure PR):
+
+  ```bash
+  gcloud iam workload-identity-pools providers update-oidc talos \
+    --project=observability-494609 --location=global --workload-identity-pool=homelab \
+    --attribute-condition="assertion.sub in ['system:serviceaccount:vector-aggregator:vector-aggregator', 'system:serviceaccount:alloy:alloy', 'system:serviceaccount:grafana:grafana']"
+  ```
+
+  ```bash
+  gcloud iam service-accounts add-iam-policy-binding \
+    grafana-reader@observability-494609.iam.gserviceaccount.com \
+    --role=roles/iam.workloadIdentityUser \
+    --member="principal://iam.googleapis.com/projects/430635468733/locations/global/workloadIdentityPools/homelab/subject/system:serviceaccount:grafana:grafana"
+  ```
+
+  ```bash
+  for role in roles/bigquery.dataViewer roles/bigquery.jobUser; do
+    gcloud projects add-iam-policy-binding observability-494609 \
+      --member="serviceAccount:grafana-reader@observability-494609.iam.gserviceaccount.com" \
+      --role="$role" --condition=None
+  done
+  ```
+
+  ```bash
+  gcloud services enable cloudresourcemanager.googleapis.com --project=observability-494609
+  ```
+
+  Also add `https://grafana.lab.taku.ie/login/google` as a redirect URI on the
+  "Homelab SSO" Google OAuth client. The first command replaces the provider's
+  attribute condition: it must list all three subjects, or Alloy's and the log
+  aggregator's tokens stop being accepted.
+
+## 2026-12-20
+
+* **Home Assistant metrics: the Alloy add-on scrapes Home Assistant and Alloy
+  itself and writes to Google's Telemetry API at both sites.** Woodlands
+  ([conallob/Home-Assistant-Config#131](https://github.com/conallob/Home-Assistant-Config/pull/131))
+  and Meadow Close ([conallob/Home-Assistant-Meadow-Close#9](https://github.com/conallob/Home-Assistant-Meadow-Close/pull/9))
+  each carry `alloy/metrics.alloy`, loaded through the add-on's
+  `extra_config_path`, writing as `ha-otel-writer` and `ha-meadow-close-otel`
+  with a service-account key (HA has no identity provider for Workload Identity
+  Federation). The add-on ([conallob/hassio-addons#53](https://github.com/conallob/hassio-addons/pull/53))
+  gained `stability_level` (needed because `otelcol.auth.google` is
+  public-preview) and `google_credentials_path`. Same pipeline as the cluster's
+  Google leg: allowlist, `gcp.project_id` and `location=europe-west2`, batches
+  of 200. Not yet confirmed: the `homeassistant_*` allowlist names come from
+  the integration's documentation, not from either instance's output, and
+  neither site had `up{job="home_assistant"}` equal to 1 in Google at the time
+  of writing.
+
+* **Bug: both HA scrapes of Home Assistant were `up == 0` from the first
+  start.** Alloy logged `Failed to scrape Prometheus endpoint` once a minute,
+  naming `up{job="home_assistant"}`, which says nothing about why. **Cause:**
+  the Supervisor log showed `Not permitted API access: 4f8920b1_alloy` every
+  minute, aligned with the scrape. The add-on's `config.yaml` had no
+  `homeassistant_api: true`, so the Supervisor refused the proxy to Core
+  (`http://supervisor/core/api/prometheus`); its README's claim that the
+  Supervisor token works automatically was wrong. Found on Woodlands only
+  (Meadow Close has no Supervisor log tool here); Meadow Close logged the same
+  warnings, so it is probably the same cause. **Fix:**
+  [conallob/hassio-addons#54](https://github.com/conallob/hassio-addons/pull/54)
+  adds the permission and moves the path from `__address__` (which is
+  `host[:port]` only) to `metrics_path`. Per review the add-on version stays
+  1.23.0, to match upstream, so Supervisor does not offer an update: both
+  installs must rebuild the add-on. Not run against a live Supervisor.
+
+* **`site`, `tier` and `node` labels made consistent across the three
+  tiers.** In Google, the homelab series had `node` but no `site`, and the HA
+  series had `site` but no `node`, so `count by (site, node) (up)` could not
+  group them. The cluster's Google leg now adds `site="homelab"` and
+  `tier="best-effort"` ([conallob/homelab-apps#178](https://github.com/conallob/homelab-apps/pull/178),
+  Google only; the local Prometheus is the homelab's alone), and the HA sites
+  add `node="ha-woodlands"` and `node="ha-meadow-close"`
+  ([Home-Assistant-Config#132](https://github.com/conallob/Home-Assistant-Config/pull/132),
+  [Home-Assistant-Meadow-Close#10](https://github.com/conallob/Home-Assistant-Meadow-Close/pull/10)).
+  Those two values are placeholders I chose: I could not read the real
+  hostnames, and a site is a single machine. Kube-state-metrics series (pods,
+  deployments) carry no `node`, so they still group under an empty one.
+  Changing a label later starts new time series in Google rather than
+  renaming old ones.
+
+* **Cloudprober is scraped on both HA sites although it does not work there
+  yet.** I removed the scrape because the add-on has a config problem and the
+  target was always `up == 0`; I restored it on request. Until it is fixed
+  `up{job="cloudprober"}` stays 0 and Alloy logs a scrape warning every 30s.
+  It runs in the homelab cluster only.
+
+## 2026-12-18
+
+* **Metrics: Alloy (via the Alloy Operator) feeds a local Prometheus on
+  Longhorn and, through an allowlist, Google's Telemetry API. Confirmed
+  working end to end.** [conallob/homelab-apps#170](https://github.com/conallob/homelab-apps/pull/170)
+  (`alloy-operator`), [#171](https://github.com/conallob/homelab-apps/pull/171)
+  (`prometheus`, `alloy`, `prometheus-operator-crds`, ServiceMonitors on
+  `node-exporter` and `kube-state-metrics`), [#172](https://github.com/conallob/homelab-apps/pull/172),
+  [#173](https://github.com/conallob/homelab-apps/pull/173),
+  [#174](https://github.com/conallob/homelab-apps/pull/174),
+  [#175](https://github.com/conallob/homelab-apps/pull/175),
+  [#176](https://github.com/conallob/homelab-apps/pull/176) and
+  [#177](https://github.com/conallob/homelab-apps/pull/177).
+  Shape: Alloy discovers what to scrape from `ServiceMonitor`/`PodMonitor`
+  objects (CRDs only, from the `prometheus-operator-crds` chart; there is no
+  Prometheus Operator), plus the kubelet and cAdvisor of every node through the
+  API server proxy. Everything goes to `prometheus.remote_write` (Prometheus
+  15d / 8 GB on a 10 Gi Longhorn PVC) and a ~20-metric allowlist goes on over
+  OTLP to `telemetry.googleapis.com`. Why CRDs: the first version listed
+  scrape targets in `alloy.alloy`, so every new workload meant editing it; with
+  monitors an app ships its own and nothing here changes. Confirmed from Google
+  (`count by (job) (up)` through its Prometheus query API): `kubelet` 7,
+  `cadvisor` 7, `prometheus-node-exporter` 7, `kube-state-metrics` 1. Not
+  confirmed: an `alloy` self-scrape job (`up` is allowlisted, so it should be
+  there); the local `up == 0`.
+
+* **Bug: the local Prometheus returned 404 to every remote write, because a
+  flag silently vanished from the chart render.** Alloy logged `remote write
+  receiver needs to be enabled with --web.enable-remote-write-receiver`.
+  **Cause:** the chart's `server.extraArgs` is a map, and
+  `extraArgs: {web.enable-remote-write-receiver: null}` means "delete this key"
+  to Helm's values merge, so the flag was dropped. It only showed in the
+  Argo CD render: a local `helm template` still printed it, which hid the fault
+  until `kubectl get sts -o jsonpath` showed only `--web.enable-lifecycle`.
+  **Fix:** [#172](https://github.com/conallob/homelab-apps/pull/172) uses
+  `server.extraFlags`, a list, and repeats `web.enable-lifecycle` because the
+  list replaces the chart's default. Confirmed by the 404s stopping.
+
+* **Bug: Google's Telemetry API rejected the first writes, one problem at a
+  time, and each answer named only the first.** Authentication, Workload
+  Identity impersonation, the role and the network path were fine from the first
+  request (Google parsed the body); what failed was the data: (1) `Resource is
+  missing required attribute "gcp.project_id"` ([#175](https://github.com/conallob/homelab-apps/pull/175));
+  (2) `location / region / zone label cannot be set to "global"`, so the
+  `location` resource attribute must be a real Google Cloud region
+  ([#176](https://github.com/conallob/homelab-apps/pull/176): `europe-west2`,
+  London, the closest to Ireland; the cluster is not in Google Cloud, so it is
+  only a label, and changing it later starts new time series); (3) `A maximum
+  of 200 points can be written in a single request`, while the batch processor
+  sent 1369 ([#177](https://github.com/conallob/homelab-apps/pull/177): batch
+  size and maximum both 200). `otelcol.auth.google` is public-preview, so the
+  Alloy instance runs with `stabilityLevel: public-preview`. The metrics service
+  account needs only `roles/telemetry.metricsWriter`, which is just
+  `monitoring.timeSeries.create`; the other OTLP accounts also hold
+  `roles/monitoring.metricWriter` and `roles/telemetry.writer`, which turned out
+  not to be needed here.
+
+* **Prometheus UI at `prometheus.lab.taku.ie`, behind Google sign-in.**
+  [#173](https://github.com/conallob/homelab-apps/pull/173). Not exposed like
+  Argo CD's: Prometheus has no authentication and runs with
+  `--web.enable-lifecycle`, so a route straight to it would let anyone
+  reaching the gateway call `/-/quit` and `/-/reload`. Instead the shared `lab`
+  Gateway routes to an `oauth2-proxy` (the "Homelab SSO" Google client and
+  1Password item, `@taku.ie` and one personal account) and a
+  `CiliumNetworkPolicy` accepts port 9090 only from that proxy and from Alloy.
+  Two manual steps were needed: the redirect URI
+  `https://prometheus.lab.taku.ie/oauth2/callback` on the Google OAuth client,
+  and the `oauth2-proxy-cookie` Secret (`openssl rand`), which is created by
+  hand because it is generated, not stored. Confirmed working through the
+  gateway on 2026-12-18.
+
+* **Workload Identity Federation is live for the homelab, created by hand with
+  `gcloud`, for both logs and metrics.** The same pool (`homelab`) and provider
+  (`talos`) serve two Kubernetes service accounts, each impersonating its own
+  Google account: `vector-aggregator/vector-aggregator` -> `homelab-logs` and
+  `alloy/alloy` -> `homelab-metrics`. The provider's attribute condition was
+  widened to list both. The live issuer is `https://192.168.6.101:6443`, not the
+  `.6` VIP assumed on 2026-12-17; moving it to the VIP is the unapplied
+  `cfg/talos/patch-apiserver-sa-issuer.yaml`. Done by hand because December's
+  Scalr runs are used up: [conallob/infrastructure-as-code#43](https://github.com/conallob/infrastructure-as-code/pull/43)
+  now describes all of it, including `homelab-metrics`, the widened condition and
+  `import` blocks for what exists, and stays a draft until January.
+  Open from the hand-made setup: the `wiftest` pod and ConfigMap in
+  `vector-aggregator`, two test log entries, and a temporary Token Creator
+  binding on `homelab-logs` are to be removed.
+
+* **Other observability changes today.** The Cloud Logging 400 from the
+  homelab aggregator is unsolved ([conallob/homelab-apps#169](https://github.com/conallob/homelab-apps/issues/169)).
+  Vector's `data_dir` is set on both Home Assistant sites. Meadow Close ships
+  UniFi syslog. A cheaper NEARLINE storage class for the log bucket is a draft
+  on the infrastructure branch ([conallob/infrastructure-as-code#44](https://github.com/conallob/infrastructure-as-code/pull/44)).
+  Talos kernel and service logs go to each node's Vector agent
+  ([#69](https://github.com/conallob/homelab/pull/69)).
+
+* **CI noise, not a regression.** `validate` and later `ifttt-lint` failed on
+  most of today's PRs with `sed: Exec format error` inside `actions/checkout`
+  (`git-submodule`, exit 127), before any repository code runs. It reproduced on
+  a re-run each time and the other checks passed, so each PR got one comment and
+  was merged.
+
 ## 2026-12-17
+
+* **Drafted Workload Identity Federation for the homelab log aggregator,
+  to run in January.** [conallob/homelab-apps#158](https://github.com/conallob/homelab-apps/pull/158)
+  (Vector 0.64.0, projected token, `external_account` config; removes the
+  ExternalSecret and the 1Password item) and a commit on the
+  `infrastructure-as-code` branch (pool, OIDC provider, impersonation of
+  `homelab-logs` by the aggregator's service account only, `sts` API). Not
+  applied or run anywhere. Open: `gcp/homelab-jwks.json` is a placeholder that
+  makes the plan fail on purpose until the cluster's JWKS is fetched, and the
+  issuer (`https://192.168.6.6:6443`) is assumed from the cluster endpoint, not
+  read from the cluster. The hand-made key route (above) gets logs flowing
+  until then. Home Assistant keeps key files: no identity provider to federate
+  from.
 
 * **Meadow Close's first Cloud Logging writes were refused (HTTP 403,
   `Forbidden`).** Seen in the Vector add-on log on `cloud_logging_apps`; the

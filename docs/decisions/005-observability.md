@@ -11,9 +11,11 @@ tags:
 # Two-tier observability: Home Assistant (production) and homelab (best effort)
 
 Status: **Proposed, partly implemented.** Home Assistant logs at Woodlands
-(phases 1-2) are live. The homelab log pipeline and Meadow Close are merged
-but not running: both wait on a service account key (D3, D5). Metrics and
-Grafana are not started. Sections marked TODO are filled in as the phases land.
+(phases 1-2) are live. Homelab metrics are live (2026-12-18, D1, D2): Alloy,
+a local Prometheus and an allowlist to Google, confirmed from the Google side.
+Homelab logs authenticate with Workload Identity Federation (D3); Meadow Close
+is merged but not running. Home Assistant metrics and Grafana are not started.
+Sections marked TODO are filled in as the phases land.
 
 ## Context
 
@@ -47,8 +49,8 @@ project) using a long-lived key file for the `ha-otel-writer` service account.
 
 ```
 HA (prod, per site)              homelab (best effort)
-  Alloy ──OTLP──┐                  Alloy ──remote_write──> local Prometheus
-  Vector ──┐    │                  Alloy ──OTLP (allowlist)──┐
+  Vector ─scrape┐                  Alloy ──remote_write──> local Prometheus
+  Vector ─logs─┐│                  Alloy ──OTLP (allowlist)──┐
            │    │                  Vector agent (DaemonSet) ─> Vector aggregator
            │    │                  Talos logs ───────────────┘      │
            ▼    ▼                                                   ▼
@@ -69,40 +71,77 @@ Alloy exports OTLP (`otelcol.exporter.otlphttp`, endpoint
 
 * Both paths produce different metric descriptors, so **exactly one** is used.
   Mixing them means every query is a union.
-* Points need a `location` (plus `cluster`/`namespace`) or are rejected; the
-  pipeline sets them explicitly.
-* Needs an OTel Collector >= 0.140.0 inside Alloy for Prometheus metrics.
-* Keep the pipeline cumulative; sparse deltas may not query correctly.
+* **What Google requires, learned from live 400s (it reports one problem per
+  request):** resource attribute `gcp.project_id`; `location` a real Google
+  Cloud region or zone (`"global"` is refused; the pipeline sets `europe-west2`,
+  London, which is only a label for a cluster outside Google Cloud and starts new
+  series if it is ever changed); at most 200 points per request (the batch
+  processor is capped at 200). `cluster` is set too. `namespace` has not been
+  asked for. Keep the pipeline cumulative; sparse deltas may not query correctly.
+* Authentication works as designed: `otelcol.auth.google` with a Workload
+  Identity Federation credential (D3) impersonating `homelab-metrics`, which
+  holds only `roles/telemetry.metricsWriter`. That component is public-preview,
+  so the Alloy instance runs with `stabilityLevel: public-preview`.
+* Verified by querying Google's Prometheus-compatible API
+  (`.../location/global/prometheus/api/v1/query`): one `up` series per node for
+  `kubelet`, `cadvisor` and `prometheus-node-exporter`.
 
-**The spike was skipped** (this is a home lab, not production) and
-`cfg/alloy-spike/` removed (see git history). Both arms remain unproven.
-Auth is a further problem: the Telemetry API takes an OAuth access token,
-which Alloy can obtain from a service account but Vector cannot mint from a key
-file. Until that is solved, HA metrics stay off (`vector/metrics.yaml.disabled`),
-and the Alloy add-on (installed, stopped) is the fallback.
+**Homelab implementation (live 2026-12-18).** The Alloy Operator runs Alloy from
+an `Alloy` custom resource. What to scrape is not listed in Alloy's config:
+`prometheus.operator.servicemonitors` and `podmonitors` watch the whole cluster,
+so an app that ships a `ServiceMonitor` is picked up automatically (the CRDs
+come from `prometheus-operator-crds`; there is no Prometheus Operator). The
+kubelet and cAdvisor are scraped through the API server proxy. One fan-out
+`prometheus.relabel` sends everything to the local Prometheus and a ~20-metric
+keep-list to Google. Reason for the allowlist: Google bills per sample ingested.
 
-**Per-tier tooling (leaning):**
+**The Alloy-versus-Vector choice per tier:**
 
-* **Homelab: Alloy** for scraping, because its Kubernetes service discovery
-  and ServiceMonitor/PodMonitor support are what a cluster with Argo-managed
-  apps needs. Vector scrape takes endpoint lists.
-* **Home Assistant: Alloy for metrics, Vector for logs (decided 2026-12-16;
-  this was "Vector only, if it can write the Telemetry API").** Vector's
-  `opentelemetry` sink is beta, it can't convert OTLP metrics to its own
-  format (so encoding natively scraped metrics to OTLP is unproven), and it
-  can't mint the OAuth access token the Telemetry API wants from a key file.
-  The Alloy add-on (installed, stopped) can. The cost is a second add-on in
-  the production tier. Alloy uses the same `ha-otel-writer` service account as
-  Vector but its own key, so either can be revoked alone. Not started: it needs
-  a `filter:` on the bare `prometheus:` in `configuration.yaml`, a long-lived HA
-  access token, and an Alloy config.
+* **Homelab: Alloy**, because of Kubernetes service discovery and monitor CRDs.
+  Vector scrape takes endpoint lists.
+* **Home Assistant: Alloy scrapes and writes the metrics; Vector keeps the
+  logs (decided 2026-12-18).** This restores the 2026-12-16 decision after a
+  detour: the stated preference on 2026-12-18 was Vector for both, to keep one
+  agent on the production tier, but Vector cannot get a Google access token for
+  its OTLP sink. Alloy can (`otelcol.auth.google`, the same as the homelab
+  pipeline), using the installed, stopped Alloy add-on and its own key for
+  `ha-otel-writer`, so either agent can be revoked alone. Not built: it needs a
+  `filter:` on the bare `prometheus:` in `configuration.yaml`, a long-lived HA
+  access token, and an Alloy config. Until then HA metrics stay off
+  (`vector/metrics.yaml.disabled`).
+  **Moving the metrics into Vector later** is tracked in
+  [conallob/homelab#70](https://github.com/conallob/homelab/issues/70) (issues
+  are disabled on the Home Assistant repositories), to be done once the
+  `opentelemetry` sink can authenticate to Google: [vectordotdev/vector#27618](https://github.com/vectordotdev/vector/issues/27618)
+  asks for it upstream, with the plan to contribute it. Checked 2026-12-18 from
+  the docs for Vector 0.64.0: `auth.strategy` is `aws`, `basic`, `bearer` or
+  `custom`, the last two static, and `request.headers` is only templated per
+  event. Related and not a fix: [#26320](https://github.com/vectordotdev/vector/pull/26320)
+  (Workload Identity Federation for the GCP sinks, open) and
+  [#24972](https://github.com/vectordotdev/vector/pull/24972) (gRPC for the
+  `opentelemetry` sink, merged 2026-12-07; on gRPC `auth` is rejected and
+  credentials go in request headers). Rejected for now:
+  `gcp_stackdriver_metrics`, which authenticates natively but writes Cloud
+  Monitoring custom metrics, so HA would lose the PromQL namespace the homelab
+  series share. Whether Google's Telemetry API accepts OTLP over gRPC is
+  unchecked.
 * Alloy-for-everything is not an option: it has no GCS sink, so Vector stays
   for logs in both tiers.
 
 ### D2. Local TSDB
 
-Prometheus in remote-write-receiver mode, on a Longhorn PVC, ~15 days.
-Alternative: VictoriaMetrics single node (lighter on CM4s). TODO: confirm.
+**Decided 2026-12-18: Prometheus (chart 31.x), remote-write receiver, on a
+Longhorn PVC** (`apps/prometheus`, one StatefulSet replica, 10 Gi, 15 days or
+8 GB). VictoriaMetrics single node was lighter and already familiar; Prometheus
+was chosen because the goal of this stack includes learning Prometheus and OTel
+in more detail, and a vmagent in front would hide most of it. Consequences: one
+replica on an RWO volume means a restart gap in the local tier (Google keeps the
+allowlisted series); memory request 768 Mi, limit 2 Gi (no CPU, per the repo
+convention). The UI is at `prometheus.lab.taku.ie` behind an `oauth2-proxy`
+rather than Argo's pattern, because Prometheus has no authentication and
+serves `/-/quit` and `/-/reload`; a network policy admits only the proxy and
+Alloy. Pitfall: a `null` value in the chart's `extraArgs` map deletes the key, so
+flags go through `server.extraFlags` (see the 2026-12-18 changelog).
 
 ### D3. Logs: Vector agent -> aggregator -> GCS (+ Cloud Logging, optional BigQuery)
 
@@ -133,15 +172,27 @@ agents' 320 MiB disk buffers cover a restart, not a long outage), and there is
 no NetworkPolicy on port 6000 yet. Still needed before it ships anything: the
 `homelab-logs` service account and key, and the 1Password item.
 
-**Authentication options.** Vector 0.62.0 (the HA add-on's version) only reads
-a service account key from `credentials_path`. Since 0.63.0 it also accepts a
+**Authentication.** Vector 0.62.0 (the HA add-on's version) only reads a
+service account key from `credentials_path`. Since 0.63.0 it also accepts a
 Workload Identity Federation (`external_account`) file and refreshes the token
-itself (Vector docs for the GCS sink; confirmed in `src/gcp.rs`, which has no
-`external_account` in 0.62.0). For the aggregator that would remove the key and
-the 1Password item, if GCP can trust the cluster's service-account tokens (the
-Talos issuer must be reachable from Google): unverified, a follow-up. HA has no
-identity provider to federate from, so HA keeps keys. Using WIF anywhere needs
-the Vector add-on bumped past 0.62.0 first.
+itself. **Live since 2026-12-18, created by hand with `gcloud`** (the pool, the
+OIDC provider with the cluster's public JWKS uploaded, and the bindings): the
+aggregator trades its projected Kubernetes service account token at Google's
+STS and impersonates `homelab-logs`, whose roles do not change
+([homelab-apps#158](https://github.com/conallob/homelab-apps/pull/158)). The
+metrics collector (D1) uses the same pool and provider with its own service
+account. The provider's attribute condition names exactly the two Kubernetes
+service accounts allowed in, and each may impersonate only its own Google
+account. The API server is on a private address, so Google cannot fetch its keys:
+the provider carries the JWKS instead. That couples GCP to the cluster's signing
+key and issuer: the live issuer is `https://192.168.6.101:6443` (the `.6` VIP
+patch, `cfg/talos/patch-apiserver-sa-issuer.yaml`, is a draft not applied), so a
+key rotation or an endpoint change breaks log and metric shipping until the JWKS
+and issuer are updated. The same setup as OpenTofu, with `import` blocks for
+what exists, is `infrastructure-as-code#43`, a draft until January. HA has no
+identity provider to federate from, so HA keeps keys. **Status of the Cloud
+Logging sink:** returns HTTP 400, unsolved
+([homelab-apps#169](https://github.com/conallob/homelab-apps/issues/169)).
 
 **Home Assistant implementation (live).** Vector add-on in `directory` mode,
 config in `Home-Assistant-Config/vector/`. Every event gets `site`, `tier` and
@@ -201,15 +252,17 @@ never confirmed, and BigQuery cannot load zstd-compressed JSON from GCS.
 
 ### D4. Talos logs
 
-`machine.logging.destinations` (service logs) and the `talos.logging.kernel`
-kernel argument. **Changed 2026-12-16:** the receiver is no longer a Vector
+`machine.logging.destinations` (service logs) and the `KmsgLogConfig` document
+(kernel log; `cfg/talos/patch-logging-kernel.yaml`, applied live with no reboot,
+unlike the `talos.logging.kernel` kernel argument, which only takes effect on
+an upgrade). **Changed 2026-12-16:** the receiver is no longer a Vector
 instance on the console server (`192.168.6.254`). That machine is being
 reinstalled to serve `ser2net` only (see [SOFTWARE.md](../SOFTWARE.md)), so it
 carries nothing the cluster depends on and runs no log receiver. Each node
 ships service logs to its own agent on `127.0.0.1:6170`
 (`cfg/talos/patch-logging.yaml`, `apps/vector` in homelab-apps), which forwards
-to the in-cluster aggregator (`apps/vector-aggregator`). The kernel argument
-is not applied yet.
+to the in-cluster aggregator (`apps/vector-aggregator`). Neither patch
+is confirmed applied to the nodes yet.
 
 Tradeoff: node logs no longer survive a cluster outage, which is when they are
 most useful. The fallback for that case is the node's UART through `ser2net`,
@@ -221,8 +274,9 @@ can hold more than one.
 
 * Separate service accounts in `observability-494609`: `ha-otel-writer`
   (Taku Home Assistant), `ha-meadow-close-otel` (Meadow Close Home Assistant),
-  `homelab-otel` (homelab metrics only), `homelab-logs` (homelab logs only) and
-  `grafana-reader`; each log writer can write only its own prefix
+  `homelab-otel` (homelab metrics only; superseded by `homelab-metrics`, which
+  Alloy uses through WIF and holds `roles/telemetry.metricsWriter` only),
+  `homelab-metrics`, `homelab-logs` (homelab logs only) and `grafana-reader`; each log writer can write only its own prefix
   (`ha/woodlands/`, `ha/meadow-close/`, `homelab/`). The older
   `home-assistant-taku` (Logs Writer only) is superseded by `ha-otel-writer`;
   its key should be revoked. The new accounts are on an
@@ -230,7 +284,9 @@ can hold more than one.
   would use the last of this month's free runs. Decision 2026-12-16:
   `ha-meadow-close-otel` and `homelab-logs` are created by hand in the GCP
   console and imported through Scalr (`gcp/imports.tf` on that branch, about
-  three runs) after the quota resets in January. Until then they and their
+  three runs) after the quota resets in January. `homelab-metrics` and the WIF
+  pool, provider and bindings were created the same way on 2026-12-18 and are
+  added to the same branch's import blocks. Until then they and their
   prefix-scoped bucket bindings exist only if someone made them by hand.
 * Every series and log line carries `site` and `tier`.
 * HA alerts, and "homelab heartbeat missing", are evaluated in GCP, never in
@@ -244,7 +300,8 @@ the unified view best effort, so it must never be the alerting path for HA.
 ## Options considered
 
 * Vector for all metrics: rejected for the homelab (no Kubernetes service
-  discovery for scrape targets, as far as we know), open for HA (unproven, see D1).
+  discovery for scrape targets, as far as we know). Preferred for HA, with an
+  unsolved write leg (see D1).
 * Alloy for all metrics: rejected for logs only, since it can't write GCS.
 
 TODO: fill from the spike and the open questions (self-hosted Mimir/Thanos,
@@ -257,8 +314,9 @@ collection, Grafana Cloud).
   separate collection stacks to maintain.
 * GCP spend scales with samples ingested, so the GMP leg of homelab metrics is
   an allowlist, not everything. TODO: measured rate and monthly estimate.
-* Argo apps added to `homelab-apps` for the cluster side: `prometheus`,
-  `alloy`, `vector-agent`, `vector-aggregator`. DaemonSets and StatefulSets
+* Argo apps added to `homelab-apps` for the cluster side: `alloy-operator`,
+  `prometheus-operator-crds`, `alloy`, `prometheus`, `vector-agent`,
+  `vector-aggregator`. DaemonSets and StatefulSets
   set `rollout.yaml: enabled: false` since the default canary only wraps
   Deployments.
 * GCP resources (projects, APIs, service accounts, buckets, budgets) land in
@@ -268,7 +326,7 @@ collection, Grafana Cloud).
 
 0. Spikes and this ADR (spikes skipped). 1. GCP foundation (done, one IAM
 binding pending: infrastructure-as-code#41). 2. HA production (logs done,
-metrics blocked on auth). 3. Homelab metrics. 4. Homelab logs (merged, waiting on the `homelab-logs`
-key). 5. Talos logs.
+metrics blocked on auth, D1). 3. Homelab metrics (done 2026-12-18). 4. Homelab
+logs (WIF live; Cloud Logging 400 open). 5. Talos logs.
 6. Grafana and dashboards. 7. Alerting and failure drills. 8. Cost and
 hardening.
