@@ -11,6 +11,25 @@ tags:
 ---
 # Changelog
 
+## 2026-12-24
+
+* **Grafana sign-in: `conall@gmail.com` admitted, server admin granted.**
+  Grafana ([conallob/homelab-apps#179](https://github.com/conallob/homelab-apps/pull/179))
+  let `conall@taku.ie` log in through Google but without admin, and denied
+  `conall@gmail.com` after a successful Google login. Two causes, one certain
+  and one likely. Certain: `auth.google.allowed_domains: taku.ie` admits only that
+  domain, and adding `gmail.com` to it would admit every Gmail account.
+  Likely (not confirmed: Grafana's logs and live user were not readable from the
+  session): the role expression returned `Admin`, which is only the
+  organisation role; the server admin needs `allow_assign_grafana_admin` and the
+  role `GrafanaAdmin`. Fix in
+  [conallob/homelab-apps#181](https://github.com/conallob/homelab-apps/pull/181):
+  drop `allowed_domains`, set `role_attribute_strict` so an account the
+  expression does not name is denied at login, and map `conall@taku.ie` and
+  `conall@gmail.com` to `GrafanaAdmin` and any other `@taku.ie` account to
+  Viewer, the same people as the Tinkerbell and Argo CD access rules. The role is
+  set on login, so sign out and in again after Argo CD syncs.
+
 ## 2026-12-22
 
 * **Grafana added, with Prometheus and Google data sources.**
