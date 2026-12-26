@@ -11,6 +11,93 @@ tags:
 ---
 # Changelog
 
+## 2026-12-26
+
+* **All seven nodes are on Talos v1.14.9**, rolled out by `tuppr` after one
+  failed attempt and one drive fault. `TalosUpgrade/cluster` read `Completed`
+  at the end, `talosctl version` and the `lab.taku.ie/talos-version` labels
+  (filled in by the post-hook this time) show v1.14.9 on every node, and etcd
+  has three members, no learner, one raft index and term 38.
+  - **Build and canary.** The image comes from
+    [conallob/talos-builder#15](https://github.com/conallob/talos-builder/pull/15)
+    (a `pkgs` pin and a new tag). `lab-ctrl-3` was upgraded by hand first as the
+    canary and passed. `tuppr` was pointed at v1.14.9 in
+    [conallob/homelab-apps#180](https://github.com/conallob/homelab-apps/pull/180).
+    It completed `lab-ctrl-2`, `lab-ctrl-1`, `lab-node-1` and `lab-node-2`
+    (rollout started 2026-12-24 01:29Z).
+  - **`lab-node-3` failed, and the cause was never confirmed.** `tuppr`'s Job
+    `cluster-lab-node-3-c92a2e7e` ran about 17 minutes (01:29-01:46Z) and
+    failed with "Upgrade Job failed while node remained at v1.14.8"; with
+    `retries: 0` the `TalosUpgrade` went `Failed` and stays there. The Job pod and
+    its logs were gone by the time anyone looked, so there is no trace of why;
+    `machined` logs on `lab-node-3` showed no upgrade attempt and the node never
+    rebooted. It happened while `lab-node-2` had just come back from its own
+    reboot and was about to lose its NVMe (next item), which makes a Longhorn
+    drain or eviction stall the likeliest cause, but that is a guess. My first
+    hypothesis, a Longhorn PodDisruptionBudget blocking eviction on `lab-node-3`,
+    did not hold: its instance-manager had no PDB.
+  - **`lab-node-2`'s NVMe controller died** about five minutes after its
+    upgrade reboot (kernel log 01:34:36Z: `Device not ready; aborting reset,
+    CSTS=0x3`, a function-level reset timing out after 65 s, `Disabling device
+    after reset failure`, then XFS shutting the Longhorn filesystem down on the
+    log write error at 01:35:46Z). The first Longhorn symptom, `open
+    /var/mnt/longhorn/longhorn-disk.cfg: input/output error`, came after the
+    kernel's, not before. A soft reboot did not recover it: the PCIe link came
+    up `down` (`brcm-pcie fd500000.pcie: link down`) and the drive was not
+    enumerated. A full power-off recovered it at 21:07Z: XFS replayed its
+    journal, `longhorn-disk.cfg` and `replicas/` were intact, and it has logged
+    no NVMe errors since, including through a 33 GB Longhorn rebuild. The drive
+    is a DRAM-less Micron/Crucial-type device (PCI ID `c0a9:540a`, 32 MiB host
+    memory buffer, `missing or invalid SUBNQN field`); `lab-node-1`, also a CM4
+    on v1.14.9, has a working NVMe, so I do not blame the kernel. **Root cause
+    unknown**: a drive firmware fault is the likeliest explanation, a power or
+    link problem on that blade the other. If it recurs, replace the drive; the
+    kernel arguments `nvme_core.default_ps_max_latency_us=0` and
+    `nvme.max_host_mem_size_mb=0` are the options I would try first and have not
+    been applied.
+  - **Longhorn, by hand.** Before retrying `lab-node-3`, the three attached
+    volumes (`2079d53f…`, `baf79917…`, `ec7b765d…`) had exactly two replicas,
+    on `lab-node-1` and `lab-node-3`, so draining `lab-node-3` would have
+    left one copy. I patched `spec.numberOfReplicas` to 3 on each, which put
+    a copy on `lab-node-2` (this drifts from the StorageClass's 2 and is
+    still set). The two `esphome-device-builder` volumes were empty (0 bytes,
+    statefulsets at 0/0, no remote build servers yet), so I deleted their PVCs;
+    the claims come back, empty, when the statefulsets scale up. After the
+    final rollout `pvc-2079d53f…` read `degraded` while a replica resynced: not
+    seen to finish. `longhorn-manager-z98lb` on `lab-node-2` shows 109
+    restarts in 23 days, which I have not explained.
+  - **How the retry was done.** `Failed` is terminal for `tuppr`. The CRD text
+    mentions "the reset annotation" without naming it; the name is in `tuppr`'s
+    own operations docs: `kubectl annotate talosupgrade cluster
+    tuppr.home-operations.com/reset="$(date)"`. That wipes the runtime
+    state (phase, completed and failed nodes, hook progress) and restarts with the
+    spec unchanged. `tuppr` checks each node's version, so the already-upgraded
+    nodes (including the hand-upgraded `lab-ctrl-3`) were recorded as complete
+    rather than upgraded again. With every volume at three copies, `lab-node-3`
+    took 2m38s and `lab-node-4` 3m47s, both rebooting, then the
+    `label-talos-version` post-hook.
+  - **Slips of mine.** Wrong Longhorn namespace (`longhorn-system`; it is
+    `longhorn`), and a worker given as a `talosctl` endpoint (endpoints must be
+    control planes, never a worker or the API VIP).
+
+* **talos-builder is ported to Talos v1.15.0, untested.**
+  [conallob/talos-builder#16](https://github.com/conallob/talos-builder/pull/16)
+  moves `pkgs` to `release-1.15` (`v1.15.0-11-g5d965ca`) and the kernel to
+  `rpi-7.3.y` pinned by commit (7.3.10, `5dbeae9b…`), because the RPi
+  `stable_*` tags are all still 6.18. That branch already carries the macb PCIe
+  posted-write flush and EEE/LPI changes, so four patches were dropped and one
+  (the TX stall watchdog) was refit. The kernel config was regenerated by hand
+  and the `hack/modules-arm64.txt` module list (365 to 261 entries) was derived
+  statically, without a kernel build.
+  [#17](https://github.com/conallob/talos-builder/pull/17) then dropped our GRUB
+  by-UUID patch: Talos 1.15.0 builds GRUB with prefix `(,gpt3)/grub` so GRUB
+  reads `grub.cfg` from the disk it booted from, the same root cause. That is
+  my reading of the upstream source, not something booted: the acceptance test
+  is a CM5 with a blank NVMe fitted that must reach Talos, not `grub>`.
+  **Nothing has been built or booted.** The next step is a `v1.15.0-rc0` tag
+  (the owner's to push), then a manual canary on `lab-ctrl-3`, not `lab-node-2`.
+  Work continues in a separate session on `conallob/talos-builder`.
+
 ## 2026-12-24
 
 * **Grafana sign-in: `conall@gmail.com` admitted, server admin granted.**
