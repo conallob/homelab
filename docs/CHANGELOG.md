@@ -99,7 +99,8 @@ tags:
   Work continues in a separate session on `conallob/talos-builder`.
 
 * **`bin/upgrade-talos-worker.sh` upgrades one worker at a time, for the Talos
-  version bumps `tuppr` does not handle** (v1.14 to v1.15). It refuses to start
+  version bumps `tuppr` does not handle** (v1.14 to v1.15,
+  [conallob/homelab#74](https://github.com/conallob/homelab/pull/74)). It refuses to start
   while an attached Longhorn volume is degraded, drains the node, runs
   `talosctl upgrade --image` with the node's own Image Factory schematic (read
   from its running `schematic` extension, so `iscsi-tools` and
