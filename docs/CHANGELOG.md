@@ -98,6 +98,25 @@ tags:
   (the owner's to push), then a manual canary on `lab-ctrl-3`, not `lab-node-2`.
   Work continues in a separate session on `conallob/talos-builder`.
 
+* **`bin/upgrade-talos-worker.sh` upgrades one worker at a time, for the Talos
+  version bumps `tuppr` does not handle** (v1.14 to v1.15). It refuses to start
+  while an attached Longhorn volume is degraded, drains the node, runs
+  `talosctl upgrade --image` with the node's own Image Factory schematic (read
+  from its running `schematic` extension, so `iscsi-tools` and
+  `util-linux-tools` survive), sets `lab.taku.ie/talos-version`, uncordons,
+  prints `ext-iscsid`, NVMe and PCIe checks, and waits for Longhorn volumes to
+  be healthy again before it exits. `-n` is a dry run. Its preflight prints
+  `TalosUpgrade/cluster` and reminds you to keep `tuppr` from acting on the node.
+  - **Not run against the cluster.** It was tested only against stub `talosctl`
+    and `kubectl` (dry run, full run, an unhealthy attached volume blocking it
+    before any change, a declined prompt, an upgrade failure printing the
+    rollback command). The `awk` that reads the schematic id assumes the
+    `talosctl get extensions` table layout seen on `lab-node-1` (v1.14.9).
+  - **Why a script and not a `tuppr` change.** The workers' installer image is a
+    factory schematic (`patch-cm4-install-image.yaml`), which `tuppr` only
+    retags, and the v1.15 move was not something to hand it unattended: kernel
+    and `libcrypto` changes had to be seen on the control planes first.
+
 ## 2026-12-24
 
 * **Grafana sign-in: `conall@gmail.com` admitted, server admin granted.**
