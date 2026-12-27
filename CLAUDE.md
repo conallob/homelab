@@ -37,6 +37,7 @@ docs/
   - `controlplane.yaml`, `worker.yaml` and `talosconfig` hold cluster secrets: they are gitignored and stored in the 1Password vault `Homelab` as `talos/<generation>/<file>`
 - `bin/op-vault` — add, update and fetch gitignored sensitive files in the `Homelab` vault, e.g. `bin/op-vault get talos/20260920/talosconfig cfg/talos/talosconfig`
 - `kubectl` — Kubernetes cluster management
+- `bin/upgrade-talos-worker.sh <version> <node> <ip>` — upgrade one worker (`lab-node-1..4`) by hand with its own factory schematic, Longhorn-aware: dry run with `-n`; for version bumps `tuppr` does not handle (see its header and `docs/CHANGELOG.md` 2026-12-26)
 - `helm` — deploys Cilium CNI
 - `rpiboot` — flash eMMC on CM4 via USB (see `docs/BOOTSTRAPPING.md`)
 
