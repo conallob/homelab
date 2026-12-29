@@ -118,6 +118,26 @@ tags:
     retags, and the v1.15 move was not something to hand it unattended: kernel
     and `libcrypto` changes had to be seen on the control planes first.
 
+## 2026-12-29
+
+* **Grafana sign-in: role rules were being ignored, and the last fix left it
+  open to any Google account.** After
+  [conallob/homelab-apps#181](https://github.com/conallob/homelab-apps/pull/181)
+  both `conall@taku.ie` and `conall@gmail.com` could log in but were plain
+  Viewers. Root cause, read from the Grafana 13.4.0 source and `defaults.ini`
+  (not from the running pod): `[auth.google]` defaults to
+  `skip_org_role_sync = true`, and with that `UserInfo` skips role extraction, so
+  `role_attribute_path`, `role_attribute_strict` and `allow_assign_grafana_admin`
+  are never read. The Grafana docs say the default is `false` since 10.3; for
+  Google in 13.4 it is not, and generic OAuth and GitHub do default to `false`.
+  Consequence of my #181: it dropped `allowed_domains` and relied on strict mode
+  to deny unnamed accounts, so until the fix any Google account could sign in as a
+  Viewer (LAN only, behind `lab-gateway`). Fix:
+  [conallob/homelab-apps#189](https://github.com/conallob/homelab-apps/pull/189)
+  sets `skip_org_role_sync: false`. Lesson: when a Grafana auth setting seems to
+  do nothing, check the provider's own default for `skip_org_role_sync` before the
+  expression, and test a denied account, not only the allowed ones.
+
 ## 2026-12-24
 
 * **Grafana sign-in: `conall@gmail.com` admitted, server admin granted.**
