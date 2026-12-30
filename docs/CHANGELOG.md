@@ -18,6 +18,10 @@ tags:
   `platform/cilium` and `apps/hubble`). Hubble's certificates moved from the
   chart's `helm` method to its `cronJob` one: under Argo CD the former mints a
   new CA on every render, so Relay could not have trusted the agents.
+  - **Radar could not reach Relay** at first: the new network policy on Relay
+    admitted only `hubble-ui`. Fixed by also admitting Radar's pods
+    ([#192](https://github.com/conallob/homelab-apps/pull/192)), rather than
+    granting Radar `pods/portforward` in `kube-system`.
 
 * **Seven Argo CD apps were stuck re-syncing** (`StuckDriftLoop`, 300+ self-heal
   attempts since 2026-12-27 by the counter; the drift itself is older). Each
