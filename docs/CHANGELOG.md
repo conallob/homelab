@@ -13,6 +13,11 @@ tags:
 
 ## 2026-12-30
 
+* **Trivy Operator added as a backstop for Dependabot**
+  ([conallob/homelab-apps#194](https://github.com/conallob/homelab-apps/pull/194)).
+  It reports fixable HIGH and CRITICAL CVEs in running images, and nothing
+  else: no audits, no blocking, no notifications.
+
 * **Argo CD's own `Application` moved into the `homelab-platform`
   ApplicationSet** ([conallob/homelab-apps#193](https://github.com/conallob/homelab-apps/pull/193)),
   replacing a hand-applied manifest. Sync stays manual, with no prune.
