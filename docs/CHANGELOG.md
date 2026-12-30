@@ -11,6 +11,24 @@ tags:
 ---
 # Changelog
 
+## 2026-12-30
+
+* **Seven Argo CD apps were stuck re-syncing** (`StuckDriftLoop`, 300+ self-heal
+  attempts since 2026-12-27 by the counter; the drift itself is older). Each
+  sync succeeded and left the app `OutOfSync`, because the default diff
+  compares the manifest as written with a live object the API server has
+  filled in or trimmed: CRD schema defaults (`Gateway`, `ServiceMonitor`,
+  `TalosUpgrade`, `Hardware`), `preserveUnknownFields: false` on seven Longhorn
+  CRDs, and probably `volumeMode` in `StatefulSet` claim templates. Fixed with
+  server-side diff on every Application
+  ([conallob/homelab-apps#190](https://github.com/conallob/homelab-apps/pull/190)),
+  not per-field ignores.
+  - **The 2026-12-10 entry was wrong that one `HTTPRoute` fix covered every
+    app:** other kinds were drifting too. That fix
+    ([#130](https://github.com/conallob/homelab-apps/pull/130)) was also unsafe,
+    since `RespectIgnoreDifferences` stops Argo syncing edits to ignored
+    fields such as a route's `matches`. #190 removes it.
+
 ## 2026-12-26
 
 * **All seven nodes are on Talos v1.14.9**, rolled out by `tuppr` after one
