@@ -13,6 +13,12 @@ tags:
 
 ## 2026-12-30
 
+* **Hubble Relay and UI**, at https://hubble.lab.taku.ie behind Google sign-in
+  ([conallob/homelab-apps](https://github.com/conallob/homelab-apps)'s
+  `platform/cilium` and `apps/hubble`). Hubble's certificates moved from the
+  chart's `helm` method to its `cronJob` one: under Argo CD the former mints a
+  new CA on every render, so Relay could not have trusted the agents.
+
 * **Seven Argo CD apps were stuck re-syncing** (`StuckDriftLoop`, 300+ self-heal
   attempts since 2026-12-27 by the counter; the drift itself is older). Each
   sync succeeded and left the app `OutOfSync`, because the default diff
