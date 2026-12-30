@@ -17,6 +17,12 @@ tags:
   ApplicationSet** ([conallob/homelab-apps#193](https://github.com/conallob/homelab-apps/pull/193)),
   replacing a hand-applied manifest. Sync stays manual, with no prune.
 
+* **Hubble's proxy moved to the platform ApplicationSet, with auto-sync**
+  ([#193](https://github.com/conallob/homelab-apps/pull/193)). A canary is
+  promoted only if an analysis finds it up and still refusing anonymous
+  requests. Cilium, the Gateway API CRDs and Argo CD stay manual: the
+  `lib/rollout` canary only covers a Deployment.
+
 * **Hubble Relay and UI**, at https://hubble.lab.taku.ie behind Google sign-in
   ([conallob/homelab-apps](https://github.com/conallob/homelab-apps)'s
   `platform/cilium` and `apps/hubble`). Hubble's certificates moved from the
