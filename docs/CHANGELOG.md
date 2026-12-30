@@ -13,6 +13,31 @@ tags:
 
 ## 2026-12-30
 
+* **Trivy Operator added as a backstop for Dependabot**
+  ([conallob/homelab-apps#194](https://github.com/conallob/homelab-apps/pull/194)).
+  It reports fixable HIGH and CRITICAL CVEs in running images, and nothing
+  else: no audits, no blocking, no notifications.
+
+* **Argo CD's own `Application` moved into the `homelab-platform`
+  ApplicationSet** ([conallob/homelab-apps#193](https://github.com/conallob/homelab-apps/pull/193)),
+  replacing a hand-applied manifest. Sync stays manual, with no prune.
+
+* **Hubble's proxy moved to the platform ApplicationSet, with auto-sync**
+  ([#193](https://github.com/conallob/homelab-apps/pull/193)). A canary is
+  promoted only if an analysis finds it up and still refusing anonymous
+  requests. Cilium, the Gateway API CRDs and Argo CD stay manual: the
+  `lib/rollout` canary only covers a Deployment.
+
+* **Hubble Relay and UI**, at https://hubble.lab.taku.ie behind Google sign-in
+  ([conallob/homelab-apps](https://github.com/conallob/homelab-apps)'s
+  `platform/cilium` and `apps/hubble`). Hubble's certificates moved from the
+  chart's `helm` method to its `cronJob` one: under Argo CD the former mints a
+  new CA on every render, so Relay could not have trusted the agents.
+  - **Radar could not reach Relay** at first: the new network policy on Relay
+    admitted only `hubble-ui`. Fixed by also admitting Radar's pods
+    ([#192](https://github.com/conallob/homelab-apps/pull/192)), rather than
+    granting Radar `pods/portforward` in `kube-system`.
+
 * **Seven Argo CD apps were stuck re-syncing** (`StuckDriftLoop`, 300+ self-heal
   attempts since 2026-12-27 by the counter; the drift itself is older). Each
   sync succeeded and left the app `OutOfSync`, because the default diff
