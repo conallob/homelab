@@ -13,6 +13,10 @@ tags:
 
 ## 2026-12-30
 
+* **Argo CD's own `Application` moved into the `homelab-platform`
+  ApplicationSet** ([conallob/homelab-apps#193](https://github.com/conallob/homelab-apps/pull/193)),
+  replacing a hand-applied manifest. Sync stays manual, with no prune.
+
 * **Hubble Relay and UI**, at https://hubble.lab.taku.ie behind Google sign-in
   ([conallob/homelab-apps](https://github.com/conallob/homelab-apps)'s
   `platform/cilium` and `apps/hubble`). Hubble's certificates moved from the
