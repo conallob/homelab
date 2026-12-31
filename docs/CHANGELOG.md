@@ -13,8 +13,15 @@ tags:
 
 ## 2026-12-31
 
+* **Argo CD upgraded from v3.5.6 to v3.6.7**
+  ([conallob/homelab-apps#196](https://github.com/conallob/homelab-apps/pull/196)).
+  3.6 is tested against Kubernetes 1.37, which the cluster runs; 3.5 is not.
+  Synced by hand in about a minute, with every `Application` `Synced` and
+  `Healthy` afterwards. It brings Helm 4.3.3, which rejects chart schemas
+  with external `$ref`s (`helm.skipSchemaValidation: true` works around it).
+
 * **Trivy Operator was scanning images that weren't running**
-  ([conallob/homelab-apps#195](https://github.com/conallob/homelab-apps/pull/195)).
+  ([#195](https://github.com/conallob/homelab-apps/pull/195)).
   Its reports listed x86_64 packages: Trivy pulls the amd64 variant of a
   multi-arch image unless given a platform, and every node is arm64. Fixed by
   setting `image.platform: linux/arm64` in the Trivy config file.
