@@ -11,6 +11,14 @@ tags:
 ---
 # Changelog
 
+## 2026-12-31
+
+* **Trivy Operator was scanning images that weren't running**
+  ([conallob/homelab-apps#195](https://github.com/conallob/homelab-apps/pull/195)).
+  Its reports listed x86_64 packages: Trivy pulls the amd64 variant of a
+  multi-arch image unless given a platform, and every node is arm64. Fixed by
+  setting `image.platform: linux/arm64` in the Trivy config file.
+
 ## 2026-12-30
 
 * **Trivy Operator added as a backstop for Dependabot**
