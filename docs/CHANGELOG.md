@@ -11,6 +11,28 @@ tags:
 ---
 # Changelog
 
+## 2027-01-01
+
+* **Argo CD moved to the community `argo-cd` chart, so Dependabot can bump it**
+  ([conallob/homelab-apps#203](https://github.com/conallob/homelab-apps/pull/203)).
+  Dependabot can't update a version inside a Kustomize remote URL. The
+  `argocd` `Application` is still synced by hand. The chart adds an
+  `app.kubernetes.io/instance` label to selectors, which can't change in place,
+  so the Deployments and StatefulSet were deleted and re-applied with
+  `kubectl`. Argo CD stayed on v3.6.7; Dex went to 2.46.1 and Redis back from
+  8.10.1 to 8.6.4, the chart's pins.
+
+* **Argo CD's Redis was down for a few minutes during that migration.** The
+  steps kept the `argocd-redis` Deployment because its selector matched. A
+  server-side apply from `kubectl` doesn't remove fields another field manager
+  set, even with `--force-conflicts`, so the old `secret-init` init container
+  stayed in the new pod spec, which mounts no service account token, and it
+  crashed. The Service already required the new label, so the old pod, still
+  running, got no traffic. Deleting the Deployment and applying again fixed it.
+  `kubectl diff` showed nothing, for the same reason. When moving a workload
+  between installers, recreate every Deployment, not only those whose selector
+  changes.
+
 ## 2026-12-31
 
 * **Argo CD upgraded from v3.5.6 to v3.6.7**
